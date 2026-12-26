@@ -25,10 +25,6 @@ Keep proposals distinct from decisions.
    contracts, grant enforcement and version tracking. Must harnesses run as
    separate processes or may instances share a runtime?
 
-7. **Agent engine:** Build our own model/tool loop in `agent-runtime`, or run
-   an existing coding agent (such as Claude Code) inside each harness? See the
-   recommendation in `agent-team-working.md`.
-
 ## Before the first autonomous PR
 
 - **Execution environment:** Define per-project checkout/setup, permitted

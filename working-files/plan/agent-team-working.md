@@ -28,10 +28,8 @@ Next discussion, in this order (recommended, not yet agreed):
    GitHub repo before PRs. Match the remote's object format before committing
    (the factory remote uses SHA-256; the app was initialized with the default).
 2. Verification contract for that pilot.
-3. Agent engine: build our own loop or run an existing coding agent. Decide
-   before the harness manifest, because it shapes the manifest.
-4. Harness manifest and per-role grants, then CoS routing signals.
-5. Integration method, failure paths and recovery.
+3. Harness manifest and per-role grants, then CoS routing signals.
+4. Integration method, failure paths and recovery.
 
 Agreed 2026-12-24: human merges for now, as a replaceable step (plan Q21). The
 supplied prompt, `verify.py` and `chief_of_staff_workflow.png` show autopilot
@@ -68,21 +66,14 @@ question list, and only short-term context here.
   story event. Approval applies only to that SHA. Record QA verdict alongside
   the human decision from the first story, to build evidence for automation.
 
-## Agent engine and `.claude/` guidance (not yet accepted)
+## Harness manifest inputs
 
-- Recommendation: put an `AgentEngine` interface in the runtime and trial
-  Claude Code first for the pilot. The Hub keeps the queue, workflow, events,
-  worktrees and merge step. Ollama documents running Claude Code on local
-  models (64k+ context advised; some tool features unsupported), so Q4 could
-  still hold. Not tested here.
-- Harness folders stay the source of truth; an adapter generates engine config
-  (role prompt, skills, permissions, hooks) for each run.
-- Do not use engine subagents/workflows for the story flow (Hub could not
-  log or recover the steps), or agent memory unless versioned with the run.
-- Target repos may carry their own `.claude/` config and hooks; decide what a
-  run may load. Keep secrets out of worktrees and `.worktreeinclude`.
-- Sources: code.claude.com/docs/en/claude-directory,
-  docs.ollama.com/integrations/claude-code
+- Accepted 2026-12-24 (plan Q23-Q25): runtime-run checks at fixed points,
+  path-scoped rules, and permissions separate from instructions. The manifest
+  must express all three; its format is still open.
+- Suggested, not yet accepted: never copy secrets into worktrees; no agent
+  memory unless its version is saved with the run.
+- Compared with code.claude.com/docs/en/claude-directory (reference only, Q22).
 
 ## Chief of Staff playbook review (not yet accepted)
 
@@ -114,6 +105,9 @@ question list, and only short-term context here.
   with structured results tied to the commit SHA.
 
 ## Restart practice
+
+Treat guidance the user pastes in as material to compare and borrow from, not as
+a change of direction, unless they say otherwise.
 
 Update this file with only the next action and active recommendations. Move
 accepted decisions into the plan; keep unresolved choices in the question

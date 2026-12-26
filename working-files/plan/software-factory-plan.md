@@ -49,6 +49,10 @@ later.
 | Q19 | Tooling | pnpm workspaces; Node 22 LTS pinned (.nvmrc + engines) |
 | Q20 | Registration | Hub owns role catalog; agents start from small config (role, model override, hub URL), register + heartbeat; hub tracks liveness |
 | Q21 | Merge approval | Replaceable step; human approval is the only implementation for now. Automation may replace it later by explicit human decision |
+| Q22 | Agent engine | Our own `agent-runtime` runs the harnesses through `ModelProvider`; existing coding agents are reference material, not a dependency |
+| Q23 | Automatic checks | The runtime runs required checks at fixed points; a developer job cannot finish until the target project's verify command passes (`pnpm verify` for the pilot) |
+| Q24 | Scoped rules | Rules can be tied to file paths and load only when an agent works on matching files |
+| Q25 | Permissions | Each role's access is defined in settings the runtime enforces, separate from its instructions |
 
 Role setup is folder-based: each role is an agent harness with its own
 instructions, skills, declared data access, tool access and verification
