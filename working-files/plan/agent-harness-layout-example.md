@@ -17,6 +17,8 @@ agentic-software-factory/
           references/              # optional, read only when needed
         choose-architect-route/
           SKILL.md
+      policies/
+        routing.yaml               # when to use two architects or ask the human
       checks/
         triage-complete.yaml       # required structured output checks
     architect/
@@ -60,6 +62,9 @@ agentic-software-factory/
   config/
     agents/                        # agent instances: role, model override, Hub URL
       architect-local.example.yaml
+    projects/                      # per-project settings and overrides
+    policies/
+      limits.yaml                  # retry limits, enforced by the Hub
   packages/
     hub/                           # queue, role catalog, events, authorization
     agent-runtime/                 # shared claim -> run -> verify -> report loop
@@ -107,6 +112,92 @@ Example harness responsibilities (not final access policy):
 | Critic | Review plan, verify integrated change | Plans, relevant artifacts and pinned integrated commit; independent checks | Verdict, evidence and actionable failures |
 | Merge (later) | Synthesize code candidates | Candidate outputs; constrained integration tools | Integrated candidate for fresh checks/QA |
 
+## Role access (accepted, plan Q31) and draft manifest
+
+The table is agreed. The YAML files below are still illustrative.
+
+| Role | Story data | Repository | Commands | Network | Must pass to finish |
+|------|------------|------------|----------|---------|---------------------|
+| Chief of Staff | Read; add inferred fields; see story queue | Read | None | None | Triage output is complete |
+| Architect | Read | Read | None | None | Plan covers every criterion |
+| Critic (plan review) | Read, plus plans | Read | None | None | Verdict with reasons |
+| Developer | Read, plus approved plan | Write own worktree, except protected files | Project's allowed list | Local app only | Verify command; protected files unchanged |
+| Critic (QA) | Read; developer's tests only after own checks | Read integrated commit in a disposable copy | Project's allowed list | Local app only | Evidence for every criterion |
+
+No role holds Git push, PR or merge credentials (Q12, Q21). The runtime
+installs dependencies and creates commits, so agents need neither.
+
+```yaml
+# agents/developer/harness.yaml
+role: developer
+version: 1
+instructions: instructions.md
+skills: [implement-in-worktree, run-fix-verify]
+access:
+  story: read
+  plan: read
+  repository: write-worktree
+  commands: project          # allowed list comes from the target project
+  network: local-app
+checks:
+  before_finish: [protected-files-unchanged, project-verify]
+output: schemas/change-result.json
+```
+
+Project-specific facts stay in a per-project file held by the factory, so the
+same role works on any repository and agents cannot edit the settings:
+
+```yaml
+# config/projects/sample-task-api.yaml
+verify: pnpm verify
+commands: [pnpm verify, pnpm typecheck, pnpm lint, pnpm test, pnpm build, pnpm start]
+protected: [package.json, pnpm-lock.yaml, pnpm-workspace.yaml, eslint.config.js,
+  tsconfig.json, tsconfig.build.json, AGENTS.md, "vitest.config.*", "vite.config.*"]
+existing_tests: ["test/**"]     # changes are flagged, additions are fine
+rules:
+  - paths: [src/app.ts]
+    file: rules/sample-task-api/http-routes.md
+```
+
+## Configurable policies (plan Q33)
+
+Routing rules sit in the CoS folder because the CoS applies them. Limits sit in
+`config/` because they span roles and the Hub enforces them. The values are
+starting points to tune.
+
+```yaml
+# agents/chief-of-staff/policies/routing.yaml
+two_architects_if_any:
+  stored-data: Stored data or its format changes
+  security: Touches login, permissions or secrets
+  breaking-api: Breaks a public API
+  cross-module: Changes several parts of the system
+  design-choice: More than one reasonable design exists
+ask_human_if_any:
+  unclear-criteria: Criteria are missing, contradictory or untestable
+  visible-choice: The answer would change what users see
+  needs-permission: Needs a protected file, new dependency or irreversible action
+  too-big: Too big for one PR; propose a split
+```
+
+```yaml
+# config/policies/limits.yaml
+plan_reworks: 2                     # then add a second architect
+plan_reworks_with_two_architects: 1
+developer_attempts: 5
+qa_rejections: 2
+crash_retries: 2
+```
+
+- A project file may override either policy for that project.
+- Each story uses the policy in force when it started; edits apply to the next
+  story. The policy content used is saved with the run, so replay is accurate.
+- Each decision logs the rule name that triggered it.
+- The Hub validates edits and keeps the last valid version if a file is broken.
+- Only the human changes policy. Agents may suggest changes with evidence.
+- Rules enforced elsewhere (protected files, credentials, human merge) cannot be
+  switched off here.
+
 Runtime data (worktrees, test logs, artifacts, SQLite state and secrets) belongs
 outside these versioned role folders. The Hub/runtime must enforce tool and
 data grants; a `harness.yaml` declaration, skill metadata (including the
@@ -115,7 +206,5 @@ itself. Check permissions again when a skill's bundled script or reference
 tries to access data. Store the harness/skill versions, input/output artifacts
 and checks as story events so decisions can be inspected or safely re-driven.
 
-Still open: manifest schema, whether skills can be shared between roles, exact
-data scopes, review/verification checks, and process isolation. A role folder
-does not imply a separate operating-system process; the runtime can start
-separate processes if isolation requirements call for them.
+Still open: exact manifest schema and whether skills can be shared between
+roles. Developer and QA jobs run in Docker containers (plan Q32).

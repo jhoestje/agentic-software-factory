@@ -19,7 +19,7 @@ later.
    It does not write code or overrule independent review.
 3. The CoS chooses one architect by default or two independent architects
    when warranted. An independent reviewer challenges or selects the plan
-   before implementation; the precise routing triggers remain open.
+   before implementation; routing rules are configurable (Q33).
 4. A **Developer** implements the reviewed plan in a separate branch/worktree
    and loops through checks and fixes within bounds. Future candidate
    parallelism remains an option, not a prerequisite.
@@ -53,6 +53,18 @@ later.
 | Q23 | Automatic checks | The runtime runs required checks at fixed points; a developer job cannot finish until the target project's verify command passes (`pnpm verify` for the pilot) |
 | Q24 | Scoped rules | Rules can be tied to file paths and load only when an agent works on matching files |
 | Q25 | Permissions | Each role's access is defined in settings the runtime enforces, separate from its instructions |
+| Q26 | Check protection | The developer role cannot change a project's check setup (verify scripts, lint rules, compiler settings); a story that needs to goes to the human. Changed or deleted existing tests are flagged to QA and in the PR; adding tests is fine |
+| Q27 | Ready-for-review bar | QA and PR evidence below; a criterion without evidence means rework or a question to the human, never a ready PR |
+| Q28 | Definition of done | BDD: each acceptance criterion becomes a Given/When/Then example, written as plain test code. Examples freeze at plan approval; changing one goes to the human |
+| Q29 | Developer method | TDD: commit failing tests, then the code. The runtime runs the tests at both commits and logs the results. QA still checks independently (Q27) |
+| Q30 | UI testing | Unit tests for logic, components in a real browser (Vitest browser mode), one Playwright flow per UI criterion, automated accessibility checks, screenshots in the PR. Find elements by role/label. Screenshot comparison later |
+| Q31 | Role access | Access table in `agent-harness-layout-example.md`; no role holds push, PR or merge credentials |
+| Q32 | Isolation | Developer and QA jobs run in Docker containers without access to other host files or the internet |
+| Q33 | Configurable policy | CoS routing/ask-the-human rules and retry limits live in versioned files, not code or prompts. The human can edit them at any time; examples in `agent-harness-layout-example.md` |
+| Q34 | Integration | The runtime merges the developer's branch into the story branch, keeping every commit; the human may squash when merging the PR |
+| Q35 | Conflicts | Go back to the developer to fix in its worktree; checks and QA then restart on the new integrated commit |
+| Q36 | Crash recovery | Restart the job from its last commit in a fresh worktree; uncommitted work is discarded |
+| Q37 | Manual restart | The human picks a completed step; a new linked attempt starts there and the original history is untouched |
 
 Role setup is folder-based: each role is an agent harness with its own
 instructions, skills, declared data access, tool access and verification
@@ -66,11 +78,12 @@ instructions, with optional scripts, references and assets. The runtime
 discovers only metadata for skills available to a role, activates a matching
 skill by loading its `SKILL.md`, and loads resources/runs code only as needed.
 Skill instructions do not confer tool or data permissions. The project-specific
-harness manifest format, loop/tool contracts and exact grants remain open.
+harness manifest's exact fields and loop/tool contracts remain open; role access
+is agreed (Q31).
 An illustrative folder tree is in `agent-harness-layout-example.md`.
 
 The factory's GitHub home is distinct from repositories it will work on.
-The first pilot target is `sample-task-api`, a small TypeScript/Fastify app in
+The first story is approved (`pilot-story.md`). The pilot target is `sample-task-api`, a small TypeScript/Fastify app in
 a separate sibling folder, created for this purpose. A target on Azure
 DevOps would require an ADO `ScmProvider`; GitHub-first remains the existing
 provider decision.
@@ -88,8 +101,22 @@ provider decision.
   events and retained artifacts explain decisions and non-code effects.
   Re-running an AI step need not reproduce its original output.
 - The CoS coordinates intent and routing; the Hub persists events and
-  schedules jobs. Exact event schema, integration method, safe re-drive and
-  authorization policies are still open (see questions).
+  schedules jobs. Integration and recovery follow Q34-Q37; the exact event
+  schema is still open (see questions).
+
+## Ready-for-review bar (Q27)
+
+QA, on the integrated commit:
+
+1. Tries each acceptance criterion against the running app with its own
+   requests, before reading the developer's tests.
+2. Runs the project's verify command itself.
+3. Runs the new tests against the base commit; tests for new behavior must
+   fail there.
+
+The PR shows: each criterion with pass/fail and evidence; the verify result and
+its commit SHA; flagged test changes; assumptions and uncertainties; and the
+number of attempts.
 
 ## Repository layout
 
@@ -100,13 +127,15 @@ agentic-software-factory/         # pnpm workspace root
   .nvmrc                       # 22
   .gitignore                   # node_modules, dist, *.sqlite, secrets
   agents/
-    chief-of-staff/            # role harness with skills/*/SKILL.md
+    chief-of-staff/            # role harness with skills/*/SKILL.md, policies/routing.yaml
     architect/
     developer/
     critic/
     merge/
   config/
     agents/                    # per-instance role, model override, hub URL
+    projects/                  # per-project verify command, protected files, overrides
+    policies/limits.yaml       # retry limits enforced by the Hub
     secrets.example.json         # shape only; real secrets gitignored
   packages/
     shared/                    # types, zod schemas, queue protocol, state machine defs

@@ -6,32 +6,22 @@ Keep proposals distinct from decisions.
 
 ## Next decisions
 
-1. **Pilot:** The target is `sample-task-api`. Approve or change the story in
-   `pilot-story.md`, and choose the app's GitHub repository for PRs.
-2. **Integration:** Preserve agent commits by merge/cherry-pick, or consolidate
-   them on the story branch? Who handles conflicts, and when does QA restart?
-3. **Verification:** Which existing tests, new behavior checks, UI/API checks,
-   build/lint, and independent QA evidence make a PR reviewable? How do we
-   avoid tests that merely repeat the implementation?
-4. **CoS routing:** Which signals warrant two independent architects rather
-   than one? When must unclear product intent go to the human instead?
-5. **Recovery:** Which event fields, artifacts and commit refs must be
-   retained? How do leases, idempotency, retries, checkpoint selection and
-   external-effect reconciliation work for a controlled re-drive?
-6. **Agent harnesses:** Role-specific harnesses and Agent Skills open-format
-   `SKILL.md` folders with progressive disclosure are agreed. Choose the
-   project-specific harness manifest format, shared-vs-role-only skill
-   selection, tool/data scopes (repo/story/artifacts), loop and verification
-   contracts, grant enforcement and version tracking. Must harnesses run as
-   separate processes or may instances share a runtime?
+1. **Pilot repository:** Which GitHub repository will hold `sample-task-api`?
+2. **Event details:** Which event fields and artifacts are kept, and for how
+   long? How are
+   existing branches or PRs detected so a restart does not duplicate them?
+3. **Agent harnesses:** Role access and Docker isolation are agreed (plan Q31,
+   Q32). Still open: exact manifest fields, shared-vs-role-only skills, and
+   how harness versions are recorded with each run.
 
 ## Before the first autonomous PR
 
-- **Execution environment:** Define per-project checkout/setup, permitted
-  commands, tool/browser/log access and read-only role isolation.
-- **Failure paths:** Specify transitions and retry budgets for rejected
-  plans, failed checks, QA rejection, integration conflicts, CI failures,
-  agent crashes and answered clarifications.
+- **Execution environment:** Define the container image per project, how
+  dependencies are installed before the network is cut off, how worktrees are
+  mounted, and how logs and screenshots are collected.
+- **Failure paths:** Limits, conflicts and crashes are agreed (plan Q33,
+  Q35, Q36). Still open: CI failures on the PR, and resuming after a
+  clarification is answered.
 - **Authority/security:** Define approvals for high-impact actions, secret
   isolation/redaction, and auth before LAN exposure. Localhost/no-auth is
   only the existing default, not a LAN security policy.

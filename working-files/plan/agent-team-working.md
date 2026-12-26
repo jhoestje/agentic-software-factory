@@ -20,16 +20,29 @@ Accepted: each role is a folder-based harness with its own skills and data
 access, distinct from instance/model configuration and per-run worktrees.
 Skills follow the Agent Skills open format: discover metadata, activate
 matching `SKILL.md`, then load/execute optional resources only as needed.
-Next discussion, in this order (recommended, not yet agreed):
+Built and committed by the user (`23af0b4`), 32 tests passing on 2026-12-26:
+queue with claims, 30s leases and crash retries; registration and heartbeat;
+API; echo agent; web UI for agents and jobs. See `README.md` and `AGENTS.md`.
 
-1. Approve the proposed story in `pilot-story.md`. The pilot app exists at
-   `C:\workspace\johoco\sample-task-api`: git initialized, nothing committed,
-   no remote. It needs a first commit before worktrees can be used, and a
-   GitHub repo before PRs. Match the remote's object format before committing
-   (the factory remote uses SHA-256; the app was initialized with the default).
-2. Verification contract for that pilot.
-3. Harness manifest and per-role grants, then CoS routing signals.
-4. Integration method, failure paths and recovery.
+Missing from the Foundation milestone: stories, the event log and replay.
+Next slice (proposed, needs user go-ahead):
+
+1. `stories`, `story_runs` and `story_events` tables, each event written in the
+   same transaction as the state change it describes.
+2. Story state machine that queues the next job when one finishes, tested with
+   scripted stand-in agents.
+3. Read-only replay: rebuild a story from its events and compare.
+4. `config/policies/limits.yaml`; crash retries are now hard-coded (3 claims,
+   which equals the agreed 2 retries).
+5. Web UI: add a story and see its timeline.
+
+Then: trial local models on role tasks, before building the real harnesses.
+
+Waiting on the user: an empty GitHub repo for the pilot app at
+`C:\workspace\johoco\sample-task-api` (git initialized, nothing committed, no
+remote). It needs a first commit before worktrees and a repo before PRs. Match
+the remote's object format before committing (the factory remote uses SHA-256;
+the app was initialized with the default).
 
 Agreed 2026-12-24: human merges for now, as a replaceable step (plan Q21). The
 supplied prompt, `verify.py` and `chief_of_staff_workflow.png` show autopilot
@@ -71,9 +84,28 @@ question list, and only short-term context here.
 - Accepted 2026-12-24 (plan Q23-Q25): runtime-run checks at fixed points,
   path-scoped rules, and permissions separate from instructions. The manifest
   must express all three; its format is still open.
+- Accepted 2026-12-24 (plan Q26): protected check setup and flagged test
+  changes. Suggested mechanism: each project lists its protected files, and
+  the runtime compares them with the run's base commit before accepting a job.
 - Suggested, not yet accepted: never copy secrets into worktrees; no agent
   memory unless its version is saved with the run.
 - Compared with code.claude.com/docs/en/claude-directory (reference only, Q22).
+
+## Development approach details (plan Q28-Q30 accepted 2026-12-24)
+
+- Roles: CoS drafts the examples, the architect maps each to a test level, the
+  plan reviewer checks for gaps.
+- `sample-task-api` has no UI; add a small web page as a later pilot story.
+
+## Environment notes
+
+Docker (checked 2026-12-24): Desktop is installed (client 29.10.2, WSL 2) but
+was not running; container isolation is untested.
+
+Models (checked 2026-12-26): one RTX 3090, 24 GB. `qwen3-coder:30b` (18 GB),
+`qwen3.8:27b` (17 GB) and `gpt-oss:20b` (13 GB) fit; `qwen4` (36 GB) and
+`gpt-oss:120b` (65 GB) are larger than its memory and would partly run on the CPU. Only
+one of the larger models fits at a time, so roles using different ones swap.
 
 ## Chief of Staff playbook review (not yet accepted)
 
