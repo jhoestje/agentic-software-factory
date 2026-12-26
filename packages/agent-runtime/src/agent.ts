@@ -1,0 +1,133 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import type { ClaimRef, Job, JobOutcome, RegisterRequest, RegisterResponse } from '@factory/shared';
+import { HubClient, HubRefusedError, HubUnavailableError } from './hub-client.js';
+
+/** Runs one job and returns its JSON result. It must stop when the signal aborts. */
+export type RoleHandler = (job: Job, signal: AbortSignal) => Promise<Job['result']>;
+
+export interface AgentOptions {
+  readonly hubUrl: string;
+  readonly registration: RegisterRequest;
+  readonly handler: RoleHandler;
+  /** Aborting stops the agent and hands an unfinished job back to the Hub. */
+  readonly signal: AbortSignal;
+  readonly pollIntervalMs?: number;
+  readonly log?: (message: string) => void;
+}
+
+/** Registers with the Hub and works on jobs one at a time until stopped or replaced by another session. */
+export async function runAgent(options: AgentOptions): Promise<void> {
+  const { hubUrl, registration, handler, signal, pollIntervalMs = 1_000, log = () => undefined } = options;
+  const hub = new HubClient(hubUrl);
+
+  while (!signal.aborted) {
+    const session = await untilAvailable(() => hub.register(registration), signal);
+    if (!session) return;
+    log(`Registered ${registration.id} as ${registration.role}`);
+    try {
+      await serve(session);
+    } catch (error) {
+      if (!(error instanceof HubRefusedError && error.status === 404)) throw error;
+      log('The Hub does not know this agent any more; registering again');
+    }
+  }
+
+  async function serve({ sessionId, heartbeatIntervalMs }: RegisterResponse): Promise<void> {
+    const ended = new AbortController();
+    const stop = AbortSignal.any([signal, ended.signal]);
+    let current: { claim: ClaimRef; lost: AbortController } | undefined;
+
+    const beat = async () => {
+      while (await pause(heartbeatIntervalMs, stop)) {
+        const beating = current;
+        try {
+          const { claimActive } = await hub.heartbeat(registration.id, sessionId, beating?.claim ?? null);
+          if (!claimActive) beating?.lost.abort();
+        } catch (error) {
+          if (!(error instanceof HubUnavailableError)) {
+            ended.abort(error);
+            return;
+          }
+          log(error.message);
+        }
+      }
+    };
+
+    const work = async () => {
+      while (!stop.aborted) {
+        const job = await untilAvailable(() => hub.claim(registration.id, sessionId), stop);
+        if (!job) {
+          await pause(pollIntervalMs, stop);
+          continue;
+        }
+        const claim = { jobId: job.id, attempt: job.attempt };
+        const lost = new AbortController();
+        const cancelled = AbortSignal.any([stop, lost.signal]);
+        current = { claim, lost };
+        log(`Job ${String(job.id)} (${job.type}) started, attempt ${String(job.attempt)}`);
+        try {
+          const outcome = await execute(job, cancelled);
+          const reported = await untilAvailable(async () => {
+            await hub.report(sessionId, claim, outcome);
+            return true;
+          }, cancelled);
+          log(`Job ${String(job.id)} ${reported ? outcome.state : 'cancelled'}`);
+        } catch (error) {
+          if (!(error instanceof HubRefusedError && error.status === 409)) throw error;
+          log(`Job ${String(job.id)} is no longer ours; result dropped`);
+        } finally {
+          current = undefined;
+        }
+      }
+    };
+
+    const heartbeat = beat();
+    try {
+      await work();
+      ended.signal.throwIfAborted();
+    } finally {
+      ended.abort();
+      await heartbeat;
+      if (signal.aborted) {
+        await hub.deregister(registration.id, sessionId).catch((error: unknown) => {
+          log(`Could not deregister: ${messageOf(error)}`);
+        });
+      }
+    }
+  }
+
+  async function execute(job: Job, cancelled: AbortSignal): Promise<JobOutcome> {
+    try {
+      return { state: 'done', result: await handler(job, cancelled) };
+    } catch (error) {
+      return { state: 'failed', error: messageOf(error) };
+    }
+  }
+
+  async function untilAvailable<T>(request: () => Promise<T>, stop: AbortSignal): Promise<T | undefined> {
+    while (!stop.aborted) {
+      try {
+        return await request();
+      } catch (error) {
+        if (!(error instanceof HubUnavailableError)) throw error;
+        log(`${error.message}; trying again`);
+        await pause(pollIntervalMs, stop);
+      }
+    }
+    return undefined;
+  }
+}
+
+function messageOf(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)) || 'Unknown error';
+}
+
+/** Resolves to false when stopped before the time is up. */
+async function pause(ms: number, signal: AbortSignal): Promise<boolean> {
+  try {
+    await delay(ms, undefined, { signal });
+    return true;
+  } catch {
+    return false;
+  }
+}

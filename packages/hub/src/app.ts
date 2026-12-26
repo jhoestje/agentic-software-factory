@@ -1,0 +1,68 @@
+import {
+  type ClaimResponse,
+  enqueueRequest,
+  heartbeatRequest,
+  type HeartbeatResponse,
+  jobState,
+  registerRequest,
+  type RegisterResponse,
+  reportRequest,
+  sessionRequest,
+} from '@factory/shared';
+import fastifyStatic from '@fastify/static';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { z, ZodError } from 'zod';
+import { roleCatalog } from './role-catalog.js';
+import { type HubStore, StoreError } from './store.js';
+
+const agentParams = z.object({ id: z.string() });
+const jobParams = z.object({ id: z.coerce.number().int().positive() });
+const jobQuery = z.strictObject({ state: jobState.optional() });
+
+export function buildApp(store: HubStore, { webRoot }: { webRoot?: string } = {}): FastifyInstance {
+  const app = Fastify();
+  if (webRoot) app.register(fastifyStatic, { root: webRoot });
+
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof ZodError) return reply.code(400).send({ error: z.prettifyError(error) });
+    if (error instanceof StoreError) return reply.code(error.statusCode).send({ error: error.message });
+    return reply.send(error);
+  });
+
+  app.get('/health', () => ({ status: 'ok' }));
+  app.get('/roles', () => roleCatalog);
+
+  app.get('/agents', () => store.listAgents());
+
+  app.post('/agents/register', (request, reply) => {
+    const response: RegisterResponse = {
+      sessionId: store.register(registerRequest.parse(request.body)),
+      heartbeatIntervalMs: Math.ceil(store.leaseMs / 6),
+    };
+    return reply.code(201).send(response);
+  });
+
+  app.post('/agents/:id/heartbeat', (request): HeartbeatResponse => {
+    const { sessionId, claim } = heartbeatRequest.parse(request.body);
+    return { claimActive: store.heartbeat(agentParams.parse(request.params).id, sessionId, claim) };
+  });
+
+  app.post('/agents/:id/claim', (request): ClaimResponse => {
+    const { sessionId } = sessionRequest.parse(request.body);
+    return { job: store.claim(agentParams.parse(request.params).id, sessionId) };
+  });
+
+  app.post('/agents/:id/deregister', (request, reply) => {
+    store.deregister(agentParams.parse(request.params).id, sessionRequest.parse(request.body).sessionId);
+    return reply.code(204).send();
+  });
+
+  app.get('/jobs', (request) => store.listJobs(jobQuery.parse(request.query).state));
+  app.get('/jobs/:id', (request) => store.getJob(jobParams.parse(request.params).id));
+  app.post('/jobs', (request, reply) => reply.code(201).send(store.enqueue(enqueueRequest.parse(request.body))));
+  app.post('/jobs/:id/report', (request) =>
+    store.report(jobParams.parse(request.params).id, reportRequest.parse(request.body)),
+  );
+
+  return app;
+}

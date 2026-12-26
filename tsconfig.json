@@ -1,0 +1,11 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/shared" },
+    { "path": "packages/hub" },
+    { "path": "packages/hub/test" },
+    { "path": "packages/agent-runtime" },
+    { "path": "packages/agent-runtime/test" },
+    { "path": "packages/web" }
+  ]
+}

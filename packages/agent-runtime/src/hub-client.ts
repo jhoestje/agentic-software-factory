@@ -1,0 +1,68 @@
+import {
+  type ClaimRef,
+  claimResponse,
+  type HeartbeatResponse,
+  heartbeatResponse,
+  type Job,
+  type JobOutcome,
+  type RegisterRequest,
+  type RegisterResponse,
+  registerResponse,
+} from '@factory/shared';
+
+/** The Hub answered and refused the request. */
+export class HubRefusedError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The Hub could not be reached or failed internally; the request can be tried again. */
+export class HubUnavailableError extends Error {}
+
+export class HubClient {
+  constructor(readonly hubUrl: string) {}
+
+  async register(request: RegisterRequest): Promise<RegisterResponse> {
+    return registerResponse.parse(await this.#post('/agents/register', request));
+  }
+
+  async heartbeat(agentId: string, sessionId: string, claim: ClaimRef | null): Promise<HeartbeatResponse> {
+    return heartbeatResponse.parse(await this.#post(`/agents/${agentId}/heartbeat`, { sessionId, claim }));
+  }
+
+  async claim(agentId: string, sessionId: string): Promise<Job | null> {
+    return claimResponse.parse(await this.#post(`/agents/${agentId}/claim`, { sessionId })).job;
+  }
+
+  async report(sessionId: string, { jobId, attempt }: ClaimRef, outcome: JobOutcome): Promise<void> {
+    await this.#post(`/jobs/${String(jobId)}/report`, { sessionId, attempt, outcome });
+  }
+
+  async deregister(agentId: string, sessionId: string): Promise<void> {
+    await this.#post(`/agents/${agentId}/deregister`, { sessionId });
+  }
+
+  async #post(path: string, body: unknown): Promise<unknown> {
+    let status: number;
+    let text: string;
+    try {
+      const response = await fetch(new URL(path, this.hubUrl), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(5_000),
+      });
+      status = response.status;
+      text = await response.text();
+    } catch (error) {
+      throw new HubUnavailableError(`Cannot reach the Hub at ${this.hubUrl}`, { cause: error });
+    }
+    if (status >= 500) throw new HubUnavailableError(`Hub error ${String(status)}: ${text}`);
+    if (status >= 400) throw new HubRefusedError(status, `Hub refused ${path} (${String(status)}): ${text}`);
+    return text === '' ? undefined : JSON.parse(text);
+  }
+}

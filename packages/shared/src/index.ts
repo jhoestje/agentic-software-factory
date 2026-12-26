@@ -1,0 +1,91 @@
+import { z } from 'zod';
+
+const name = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, 'use lowercase letters, digits and hyphens');
+
+export const registerRequest = z.strictObject({
+  id: name,
+  role: name,
+  model: z.string().min(1).optional(),
+  configHash: z.string().min(1),
+});
+export type RegisterRequest = z.infer<typeof registerRequest>;
+
+export const registerResponse = z.object({
+  sessionId: z.string(),
+  heartbeatIntervalMs: z.number().int().positive(),
+});
+export type RegisterResponse = z.infer<typeof registerResponse>;
+
+export const sessionRequest = z.strictObject({ sessionId: z.string().min(1) });
+
+/** A job claim. The attempt number tells a current claim apart from an earlier, expired one. */
+export const claimRef = z.strictObject({ jobId: z.number().int().positive(), attempt: z.number().int().positive() });
+export type ClaimRef = z.infer<typeof claimRef>;
+
+export const heartbeatRequest = z.strictObject({ ...sessionRequest.shape, claim: claimRef.nullable() });
+
+/** `claimActive` is false when the agent no longer owns the job it reported and must stop working on it. */
+export const heartbeatResponse = z.object({ claimActive: z.boolean() });
+export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
+
+export const agentView = z.object({
+  id: z.string(),
+  role: z.string(),
+  model: z.string().nullable(),
+  configHash: z.string(),
+  status: z.enum(['online', 'offline']),
+  registeredAt: z.number(),
+  lastSeen: z.number(),
+});
+export type AgentView = z.infer<typeof agentView>;
+
+export const roleView = z.object({ name: z.string(), description: z.string() });
+export type RoleView = z.infer<typeof roleView>;
+
+export const enqueueRequest = z.strictObject({
+  role: name,
+  type: z.string().min(1).max(100),
+  payload: z.json(),
+  storyId: z.string().min(1).optional(),
+});
+export type EnqueueRequest = z.infer<typeof enqueueRequest>;
+
+/**
+ * pending: waiting for an agent. claimed: leased to one agent. done / failed: reported by the agent.
+ * dead: the claim was lost too many times.
+ */
+export const jobState = z.enum(['pending', 'claimed', 'done', 'failed', 'dead']);
+export type JobState = z.infer<typeof jobState>;
+
+export const job = z.object({
+  id: z.number(),
+  storyId: z.string().nullable(),
+  role: z.string(),
+  type: z.string(),
+  payload: z.json(),
+  state: jobState,
+  attempt: z.number(),
+  claimedBy: z.string().nullable(),
+  leaseExpiresAt: z.number().nullable(),
+  result: z.json(),
+  error: z.string().nullable(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+export type Job = z.infer<typeof job>;
+
+export const claimResponse = z.object({ job: job.nullable() });
+export type ClaimResponse = z.infer<typeof claimResponse>;
+
+export const jobOutcome = z.discriminatedUnion('state', [
+  z.strictObject({ state: z.literal('done'), result: z.json() }),
+  z.strictObject({ state: z.literal('failed'), error: z.string().min(1) }),
+]);
+export type JobOutcome = z.infer<typeof jobOutcome>;
+
+export const reportRequest = z.strictObject({
+  sessionId: z.string().min(1),
+  attempt: z.number().int().positive(),
+  outcome: jobOutcome,
+});
+export type ReportRequest = z.infer<typeof reportRequest>;

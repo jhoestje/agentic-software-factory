@@ -1,0 +1,191 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AgentView, ClaimResponse, HeartbeatResponse, Job, RegisterResponse } from '@factory/shared';
+import type { FastifyInstance } from 'fastify';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { buildApp, HubStore } from '@factory/hub';
+
+const leaseMs = 1_000;
+let now: number;
+let directory: string;
+let store: HubStore;
+let app: FastifyInstance;
+
+const open = () => {
+  store = new HubStore(join(directory, 'hub.sqlite'), { leaseMs, maxAttempts: 2, now: () => now });
+  app = buildApp(store);
+};
+
+const close = async () => {
+  await app.close();
+  store.close();
+};
+
+beforeEach(() => {
+  now = 10_000;
+  directory = mkdtempSync(join(tmpdir(), 'hub-'));
+  open();
+});
+
+afterEach(async () => {
+  await close();
+  rmSync(directory, { recursive: true });
+});
+
+const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload });
+const get = async (url: string) => (await app.inject({ method: 'GET', url })).json<unknown>();
+
+const register = async (id = 'echo-1', role = 'echo') =>
+  (await post('/agents/register', { id, role, configHash: 'abc' })).json<RegisterResponse>().sessionId;
+const enqueue = async (payload: unknown = { text: 'hi' }, role = 'echo') =>
+  (await post('/jobs', { role, type: 'test', payload })).json<Job>();
+const claim = async (sessionId: string, id = 'echo-1') =>
+  (await post(`/agents/${id}/claim`, { sessionId })).json<ClaimResponse>().job;
+const report = (jobId: number, sessionId: string, attempt: number, outcome: object = { state: 'done', result: 1 }) =>
+  post(`/jobs/${String(jobId)}/report`, { sessionId, attempt, outcome });
+const status = async () => ((await get('/agents')) as AgentView[]).map((agent) => agent.status);
+
+describe('registration', () => {
+  it('lists a registered agent as online, then offline once it goes silent', async () => {
+    const sessionId = await register();
+    expect(await get('/agents')).toMatchObject([{ id: 'echo-1', role: 'echo', status: 'online' }]);
+    now += leaseMs;
+    expect(await status()).toEqual(['offline']);
+    await post('/agents/echo-1/heartbeat', { sessionId, claim: null });
+    expect(await status()).toEqual(['online']);
+  });
+
+  it.each([{ id: 'x', role: 'waiter', configHash: 'abc' }, { id: 'Bad Name', role: 'echo', configHash: 'abc' }, {}])(
+    'rejects %j',
+    async (payload) => {
+      expect((await post('/agents/register', payload)).statusCode).toBe(400);
+      expect(await get('/agents')).toEqual([]);
+    },
+  );
+
+  it('replaces the earlier session and releases its job', async () => {
+    const first = await register();
+    const { id } = await enqueue();
+    await claim(first);
+    const second = await register();
+    expect((await post('/agents/echo-1/claim', { sessionId: first })).statusCode).toBe(409);
+    expect(await claim(second)).toMatchObject({ id, attempt: 2 });
+  });
+
+  it('refuses an unknown agent', async () => {
+    expect((await post('/agents/ghost/claim', { sessionId: 'x' })).statusCode).toBe(404);
+  });
+
+  it('goes offline and releases its job on deregistration', async () => {
+    const sessionId = await register();
+    const { id } = await enqueue();
+    await claim(sessionId);
+    expect((await post('/agents/echo-1/deregister', { sessionId })).statusCode).toBe(204);
+    expect(await status()).toEqual(['offline']);
+    expect(await get(`/jobs/${String(id)}`)).toMatchObject({ state: 'pending', claimedBy: null });
+  });
+});
+
+it('serves the web UI next to the API', async () => {
+  writeFileSync(join(directory, 'index.html'), '<title>Hub</title>');
+  const web = buildApp(store, { webRoot: directory });
+  const page = await web.inject({ method: 'GET', url: '/' });
+  expect(page.headers['content-type']).toContain('text/html');
+  expect(page.body).toBe('<title>Hub</title>');
+  expect((await web.inject({ method: 'GET', url: '/agents' })).json()).toEqual([]);
+  await web.close();
+});
+
+describe('queue', () => {
+  it('gives each job to one agent of the right role, oldest first', async () => {
+    const one = await register('echo-1');
+    const two = await register('echo-2');
+    const critic = await register('critic-1', 'critic');
+    const first = await enqueue('first');
+    const second = await enqueue('second');
+    expect(await claim(critic, 'critic-1')).toBeNull();
+    expect(await claim(one, 'echo-1')).toMatchObject({ id: first.id, payload: 'first', claimedBy: 'echo-1' });
+    expect(await claim(two, 'echo-2')).toMatchObject({ id: second.id });
+    expect(await claim(one, 'echo-1')).toBeNull();
+  });
+
+  it('rejects a job for an unknown role', async () => {
+    expect((await post('/jobs', { role: 'waiter', type: 'test', payload: null })).statusCode).toBe(400);
+  });
+
+  it('stores a result and accepts the same report twice', async () => {
+    const sessionId = await register();
+    const { id } = await enqueue();
+    await claim(sessionId);
+    for (let i = 0; i < 2; i++) expect((await report(id, sessionId, 1)).statusCode).toBe(200);
+    expect(await get(`/jobs/${String(id)}`)).toMatchObject({ state: 'done', result: 1 });
+    expect((await report(id, sessionId, 1, { state: 'failed', error: 'no' })).statusCode).toBe(409);
+  });
+
+  it('keeps a reported failure and does not retry it', async () => {
+    const sessionId = await register();
+    const { id } = await enqueue();
+    await claim(sessionId);
+    await report(id, sessionId, 1, { state: 'failed', error: 'burnt' });
+    expect(await get(`/jobs/${String(id)}`)).toMatchObject({ state: 'failed', error: 'burnt' });
+    expect(await claim(sessionId)).toBeNull();
+  });
+
+  it('keeps a job leased while heartbeats name it', async () => {
+    const sessionId = await register();
+    const { id } = await enqueue();
+    await claim(sessionId);
+    for (let i = 0; i < 3; i++) {
+      now += leaseMs - 1;
+      const response = await post('/agents/echo-1/heartbeat', { sessionId, claim: { jobId: id, attempt: 1 } });
+      expect(response.json<HeartbeatResponse>()).toEqual({ claimActive: true });
+      store.releaseExpiredClaims();
+    }
+    expect((await report(id, sessionId, 1)).statusCode).toBe(200);
+  });
+
+  it('gives an expired job to another agent and refuses the late report', async () => {
+    const one = await register('echo-1');
+    const two = await register('echo-2');
+    const { id } = await enqueue();
+    await claim(one, 'echo-1');
+    now += leaseMs;
+    expect(await claim(two, 'echo-2')).toMatchObject({ id, attempt: 2, claimedBy: 'echo-2' });
+    const heartbeat = await post('/agents/echo-1/heartbeat', { sessionId: one, claim: { jobId: id, attempt: 1 } });
+    expect(heartbeat.json<HeartbeatResponse>()).toEqual({ claimActive: false });
+    expect((await report(id, one, 1)).statusCode).toBe(409);
+    expect((await report(id, two, 2)).statusCode).toBe(200);
+  });
+
+  it('refuses a report for an earlier attempt by the same session', async () => {
+    const sessionId = await register();
+    const { id } = await enqueue();
+    await claim(sessionId);
+    now += leaseMs;
+    await claim(sessionId);
+    expect((await report(id, sessionId, 1)).statusCode).toBe(409);
+  });
+
+  it('marks a job dead after the last allowed attempt is lost', async () => {
+    const sessionId = await register();
+    const { id } = await enqueue();
+    for (let i = 0; i < 2; i++) {
+      await claim(sessionId);
+      now += leaseMs;
+    }
+    expect(await claim(sessionId)).toBeNull();
+    expect(await get('/jobs?state=dead')).toMatchObject([{ id, state: 'dead' }]);
+  });
+
+  it('keeps sessions, claims and jobs across a Hub restart', async () => {
+    const sessionId = await register();
+    const claimed = await enqueue('claimed');
+    const waiting = await enqueue('waiting');
+    await claim(sessionId);
+    await close();
+    open();
+    expect((await report(claimed.id, sessionId, 1)).statusCode).toBe(200);
+    expect(await claim(sessionId)).toMatchObject({ id: waiting.id });
+  });
+});

@@ -1,13 +1,13 @@
 # Software Factory - Open Decisions
 
-Last updated: 2026-12-20. Established choices live in
+Last updated: 2026-12-24. Established choices live in
 `software-factory-plan.md`; this file contains only unresolved choices.
 Keep proposals distinct from decisions.
 
 ## Next decisions
 
-1. **Pilot:** Will the first story target the factory's own GitHub repository
-   or another repo? Which representative story and PR destination?
+1. **Pilot:** The target is `sample-task-api`. Approve or change the story in
+   `pilot-story.md`, and choose the app's GitHub repository for PRs.
 2. **Integration:** Preserve agent commits by merge/cherry-pick, or consolidate
    them on the story branch? Who handles conflicts, and when does QA restart?
 3. **Verification:** Which existing tests, new behavior checks, UI/API checks,
@@ -18,6 +18,16 @@ Keep proposals distinct from decisions.
 5. **Recovery:** Which event fields, artifacts and commit refs must be
    retained? How do leases, idempotency, retries, checkpoint selection and
    external-effect reconciliation work for a controlled re-drive?
+6. **Agent harnesses:** Role-specific harnesses and Agent Skills open-format
+   `SKILL.md` folders with progressive disclosure are agreed. Choose the
+   project-specific harness manifest format, shared-vs-role-only skill
+   selection, tool/data scopes (repo/story/artifacts), loop and verification
+   contracts, grant enforcement and version tracking. Must harnesses run as
+   separate processes or may instances share a runtime?
+
+7. **Agent engine:** Build our own model/tool loop in `agent-runtime`, or run
+   an existing coding agent (such as Claude Code) inside each harness? See the
+   recommendation in `agent-team-working.md`.
 
 ## Before the first autonomous PR
 
@@ -35,6 +45,10 @@ Keep proposals distinct from decisions.
 
 ## Later or scope-dependent
 
+- **Automated merge:** Human merge is agreed for now, as a replaceable step.
+  What evidence would justify automating it (for example, QA verdicts matching
+  human reviews), for which kinds of change, and how is it switched off or a
+  bad merge reverted?
 - **Parallel code candidates:** When do multiple developers and
   `ConsensusStrategy` add value beyond the one-developer path?
 - **Operations:** Set prompt/version tracking, cost/observability and

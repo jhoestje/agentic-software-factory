@@ -1,0 +1,234 @@
+:root {
+  color-scheme: light dark;
+  --surface: light-dark(#fff, #1f2226);
+  --line: light-dark(#d9dce1, #3a3f46);
+  --muted: light-dark(#5a626d, #a3abb6);
+  --accent: light-dark(#1f5fbf, #8ab4f8);
+  --good: light-dark(#1b6e3c, #7fd6a0);
+  --bad: light-dark(#b3261e, #f5a29b);
+  --warn: light-dark(#855300, #f0c069);
+  font: 15px/1.5 system-ui, sans-serif;
+  background: light-dark(#f4f5f7, #15171a);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+h1 {
+  margin: 0 0 1rem;
+  font-size: 1.4rem;
+}
+
+h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.05rem;
+}
+
+p {
+  margin: 0;
+}
+
+main {
+  display: grid;
+  grid-template-columns: 20rem minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.side {
+  display: grid;
+  gap: 1rem;
+}
+
+section {
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li + li {
+  border-top: 1px solid var(--line);
+}
+
+.agents li {
+  padding: 0.5rem 0;
+}
+
+.agents li > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.error {
+  color: var(--bad);
+}
+
+.alert {
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  color: var(--bad);
+  background: var(--surface);
+  border: 1px solid currentColor;
+  border-radius: 8px;
+}
+
+.badge {
+  align-self: center;
+  padding: 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  border: 1px solid currentColor;
+  border-radius: 1rem;
+}
+
+.badge.online,
+.badge.done {
+  color: var(--good);
+}
+
+.badge.claimed {
+  color: var(--accent);
+}
+
+.badge.pending {
+  color: var(--warn);
+}
+
+.badge.failed,
+.badge.dead {
+  color: var(--bad);
+}
+
+button,
+input,
+select,
+textarea {
+  padding: 0.4rem 0.6rem;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+option {
+  background: var(--surface);
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.filters button {
+  padding: 0.1rem 0.6rem;
+  font-size: 0.875rem;
+}
+
+.filters button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+
+.job {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.6rem 0.25rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border: 0;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr);
+  gap: 0.35rem 0.75rem;
+  margin: 0 0.25rem 0.9rem;
+  font-size: 0.875rem;
+}
+
+dt {
+  color: var(--muted);
+}
+
+dd {
+  margin: 0;
+}
+
+pre {
+  max-height: 20rem;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+textarea,
+pre,
+code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+form,
+label {
+  display: grid;
+  gap: 0.3rem;
+}
+
+form {
+  gap: 0.7rem;
+}
+
+textarea {
+  resize: vertical;
+}
+
+.primary {
+  color: light-dark(#fff, #15171a);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.primary:disabled {
+  opacity: 0.6;
+}
+
+@media (max-width: 760px) {
+  main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
