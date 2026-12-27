@@ -42,7 +42,7 @@ agentic-software-factory/
           SKILL.md
       checks/
         change-ready.yaml
-    critic/
+    verifier/
       harness.yaml
       instructions.md
       skills/
@@ -51,6 +51,8 @@ agentic-software-factory/
         verify-integrated-change/
           SKILL.md
           references/
+        use-the-app/
+          SKILL.md                # run the app in own container, browser pass
       checks/
         verdict-complete.yaml
     merge/                         # optional, later: candidate-code synthesis
@@ -109,8 +111,8 @@ Example harness responsibilities (not final access policy):
 | Chief of Staff | Triage, clarify, route, escalate | Assigned story and relevant project context; no code writes | Annotated story and routing decision with reasons |
 | Architect | Inspect, plan | Assigned repository snapshot and story; read-only repository access | Plan, risks and verification approach |
 | Developer | Implement, test, fix | Assigned story, reviewed plan and isolated branch/worktree; scoped code tools | Resulting commit SHA, checks and evidence |
-| Critic | Review plan, verify integrated change | Plans, relevant artifacts and pinned integrated commit; independent checks | Verdict, evidence and actionable failures |
-| Merge (later) | Synthesize code candidates | Candidate outputs; constrained integration tools | Integrated candidate for fresh checks/QA |
+| Verifier | Review plan, verify integrated change, use the app | Plans, relevant artifacts and pinned integrated commit; independent checks; own disposable environment with a browser | Verdict, evidence and actionable failures; findings go to the developer, it never edits code |
+| Merge (later) | Synthesize code candidates | Candidate outputs; constrained integration tools | Integrated candidate for fresh checks/verification |
 
 ## Role access (accepted, plan Q31) and draft manifest
 
@@ -120,9 +122,9 @@ The table is agreed. The YAML files below are still illustrative.
 |------|------------|------------|----------|---------|---------------------|
 | Chief of Staff | Read; add inferred fields; see story queue | Read | None | None | Triage output is complete |
 | Architect | Read | Read | None | None | Plan covers every criterion |
-| Critic (plan review) | Read, plus plans | Read | None | None | Verdict with reasons |
+| Verifier (plan review) | Read, plus plans | Read | None | None | Verdict with reasons |
 | Developer | Read, plus approved plan | Write own worktree, except protected files | Project's allowed list | Local app only | Verify command; protected files unchanged |
-| Critic (QA) | Read; developer's tests only after own checks | Read integrated commit in a disposable copy | Project's allowed list | Local app only | Evidence for every criterion |
+| Verifier (browser pass) | Read; developer's tests only after own checks | Integrated commit in its own container; starts the app and uses it like a real person | Project's allowed list | Local app only | Evidence for every criterion plus regression findings |
 
 No role holds Git push, PR or merge credentials (Q12, Q21). The runtime
 installs dependencies and creates commits, so agents need neither.
@@ -185,7 +187,7 @@ ask_human_if_any:
 plan_reworks: 2                     # then add a second architect
 plan_reworks_with_two_architects: 1
 developer_attempts: 5
-qa_rejections: 2
+verifier_rejections: 2
 crash_retries: 2
 ```
 
@@ -207,4 +209,4 @@ tries to access data. Store the harness/skill versions, input/output artifacts
 and checks as story events so decisions can be inspected or safely re-driven.
 
 Still open: exact manifest schema and whether skills can be shared between
-roles. Developer and QA jobs run in Docker containers (plan Q32).
+roles. Developer and verifier jobs run in Docker containers (plan Q32).

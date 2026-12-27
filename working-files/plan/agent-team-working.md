@@ -1,7 +1,7 @@
 # Agent Team Design - Working Notes
 
 Status: active design; update after each decision.
-Last updated: 2026-12-24
+Last updated: 2026-12-26
 
 ## Resume here
 
@@ -25,7 +25,8 @@ queue with claims, 30s leases and crash retries; registration and heartbeat;
 API; echo agent; web UI for agents and jobs. See `README.md` and `AGENTS.md`.
 
 Missing from the Foundation milestone: stories, the event log and replay.
-Next slice (proposed, needs user go-ahead):
+Next slice (proposed, needs user go-ahead). The design, with build order and the
+decisions it needs, is in `foundation-build-plan.md`:
 
 1. `stories`, `story_runs` and `story_events` tables, each event written in the
    same transaction as the state change it describes.
@@ -49,6 +50,8 @@ supplied prompt, `verify.py` and `chief_of_staff_workflow.png` show autopilot
 merge; treat that as a possible later state, not current behavior.
 
 `chief-of-staff-prompt-draft.md` still needs user review; not accepted.
+QA is renamed verifier (Q38/Q39): browser pass in its own environment,
+fix loop goes back to the developer. Use the name verifier from now on.
 Do not confuse the factory's GitHub home with the repo the factory first
 works on. Keep accepted decisions in the plan, unanswered choices in the
 question list, and only short-term context here.
@@ -139,7 +142,9 @@ one of the larger models fits at a time, so roles using different ones swap.
 ## Restart practice
 
 Treat guidance the user pastes in as material to compare and borrow from, not as
-a change of direction, unless they say otherwise.
+a change of direction, unless they say otherwise. They have for the two Michelin
+Kitchen documents: those are the long-term goal (plan Q40). Current decisions
+still hold; work through the differences in `blueprint-comparison.md`.
 
 Update this file with only the next action and active recommendations. Move
 accepted decisions into the plan; keep unresolved choices in the question

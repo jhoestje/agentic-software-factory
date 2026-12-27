@@ -1,6 +1,6 @@
 # Software Factory - Open Decisions
 
-Last updated: 2026-12-24. Established choices live in
+Last updated: 2026-12-26. Established choices live in
 `software-factory-plan.md`; this file contains only unresolved choices.
 Keep proposals distinct from decisions.
 
@@ -31,10 +31,24 @@ Keep proposals distinct from decisions.
 
 ## Later or scope-dependent
 
+Automated merge, post-merge sampling, connectors, skill mining and scale were
+deferred on 2026-12-26 until the single-story path works. They are part of the
+long-term goal (plan Q40); see `blueprint-comparison.md`.
+
 - **Automated merge:** Human merge is agreed for now, as a replaceable step.
   What evidence would justify automating it (for example, QA verdicts matching
   human reviews), for which kinds of change, and how is it switched off or a
   bad merge reverted?
+- **Post-merge sampling:** Once merging is automated, how many merged changes
+  does the human check, how often, and how do findings become better rules or
+  skills?
+- **Connectors:** Which outside sources (such as Slack, Linear or email) may add
+  stories? How are they authenticated and treated as untrusted, and how are
+  related reports grouped without losing their sources or acceptance criteria?
+- **Skill mining:** How are repeated human corrections found and turned into
+  skills, and who approves a skill before agents use it?
+- **Scale:** What throughput is the goal, and what hardware or cloud models
+  would it need?
 - **Parallel code candidates:** When do multiple developers and
   `ConsensusStrategy` add value beyond the one-developer path?
 - **Operations:** Set prompt/version tracking, cost/observability and

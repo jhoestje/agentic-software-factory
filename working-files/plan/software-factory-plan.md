@@ -2,7 +2,7 @@
 
 Status: living plan. Established decisions below are retained; proposed
 implementation sequencing and unresolved details are tracked separately in
-`software-factory-questions.md`. Last updated: 2026-12-24.
+`software-factory-questions.md`. Last updated: 2026-12-26.
 
 ## Vision
 
@@ -24,7 +24,7 @@ later.
    and loops through checks and fixes within bounds. Future candidate
    parallelism remains an option, not a prerequisite.
 5. The result is integrated into a story branch. Checks and independent
-   **QA/Critic** verification run again on the integrated commit.
+   **verifier** checks the integrated commit; a browser pass runs once the workflow supports it.
 6. A PR is prepared for human review; the human owns publication and merge.
    Merge approval is a separate, replaceable workflow step (Q21).
 
@@ -39,7 +39,7 @@ later.
 | Q5 | PR target | `ScmProvider` interface; GitHub first implementation; configurable target repo per project |
 | Q6 | Candidate consensus (later) | `ConsensusStrategy` interface; judge/critic + merge-agent first if parallel code candidates are added |
 | Q7 | Concurrency | Configurable N per story for later parallel candidates; separate branch/worktree per code-changing agent |
-| Q8 | Done bar | Bounded developer test/fix loop, then independent QA on the integrated story-branch commit |
+| Q8 | Done bar | Bounded developer test/fix loop, then independent verification on the integrated story-branch commit |
 | Q9 | Human interface | Web UI from the start (React + Vite, Fastify API) |
 | Q10 | Intake | Template + CoS clarification; CoS-added fields annotated with confidence; original preserved distinctly |
 | Q11 | Local scope | LAN-capable design; defaults: 127.0.0.1, no auth |
@@ -53,18 +53,30 @@ later.
 | Q23 | Automatic checks | The runtime runs required checks at fixed points; a developer job cannot finish until the target project's verify command passes (`pnpm verify` for the pilot) |
 | Q24 | Scoped rules | Rules can be tied to file paths and load only when an agent works on matching files |
 | Q25 | Permissions | Each role's access is defined in settings the runtime enforces, separate from its instructions |
-| Q26 | Check protection | The developer role cannot change a project's check setup (verify scripts, lint rules, compiler settings); a story that needs to goes to the human. Changed or deleted existing tests are flagged to QA and in the PR; adding tests is fine |
-| Q27 | Ready-for-review bar | QA and PR evidence below; a criterion without evidence means rework or a question to the human, never a ready PR |
+| Q26 | Check protection | The developer role cannot change a project's check setup (verify scripts, lint rules, compiler settings); a story that needs to goes to the human. Changed or deleted existing tests are flagged to the verifier and in the PR; adding tests is fine |
+| Q27 | Ready-for-review bar | verifier and PR evidence below; a criterion without evidence means rework or a question to the human, never a ready PR |
 | Q28 | Definition of done | BDD: each acceptance criterion becomes a Given/When/Then example, written as plain test code. Examples freeze at plan approval; changing one goes to the human |
-| Q29 | Developer method | TDD: commit failing tests, then the code. The runtime runs the tests at both commits and logs the results. QA still checks independently (Q27) |
+| Q29 | Developer method | TDD: commit failing tests, then the code. The runtime runs the tests at both commits and logs the results. the verifier still checks independently (Q27) |
 | Q30 | UI testing | Unit tests for logic, components in a real browser (Vitest browser mode), one Playwright flow per UI criterion, automated accessibility checks, screenshots in the PR. Find elements by role/label. Screenshot comparison later |
 | Q31 | Role access | Access table in `agent-harness-layout-example.md`; no role holds push, PR or merge credentials |
-| Q32 | Isolation | Developer and QA jobs run in Docker containers without access to other host files or the internet |
+| Q32 | Isolation | Developer and verifier jobs run in Docker containers without access to other host files or the internet |
 | Q33 | Configurable policy | CoS routing/ask-the-human rules and retry limits live in versioned files, not code or prompts. The human can edit them at any time; examples in `agent-harness-layout-example.md` |
 | Q34 | Integration | The runtime merges the developer's branch into the story branch, keeping every commit; the human may squash when merging the PR |
-| Q35 | Conflicts | Go back to the developer to fix in its worktree; checks and QA then restart on the new integrated commit |
+| Q35 | Conflicts | Go back to the developer to fix in its worktree; checks and verifier then restart on the new integrated commit |
 | Q36 | Crash recovery | Restart the job from its last commit in a fresh worktree; uncommitted work is discarded |
 | Q37 | Manual restart | The human picks a completed step; a new linked attempt starts there and the original history is untouched |
+| Q38 | Verifier role | verifier is now verifier: it starts the app in its own environment and uses it like a real person. More than one verifier may check a PR in a loop, agreed as the workflow supports it. It reports findings back to the developer; the verifier never edits code |
+| Q39 | Verifier prompt | Core prompt below |
+| Q40 | Long-term goal | The two Michelin Kitchen documents (Blueprint and Implementation Document Pack) are the long-term goal; this plan is a step toward them. Decisions here stay in force until the human changes them one by one, tracked in `blueprint-comparison.md` |
+
+Core verifier prompt (adapted from the user's version; the fix loop goes back
+to the developer instead of the verifier editing code):
+
+> Before you call this change verified, run the app in your own environment
+> and use it like a real person. Exercise every acceptance criterion, click
+> around, and look for regressions and bugs. Report everything you find; you
+> do not fix code. When fixes come back, start fresh and check again until
+> the build is clean or the retry limit is reached.
 
 Role setup is folder-based: each role is an agent harness with its own
 instructions, skills, declared data access, tool access and verification
@@ -94,7 +106,7 @@ provider decision.
   run ID. Every code-changing agent uses its own branch/worktree; events
   record its input and resulting commit SHAs.
 - Integration into the story branch has its own event and commit SHA. Checks
-  and QA run again on this integrated commit, not only in agent worktrees.
+  and verifier run again on this integrated commit, not only in agent worktrees.
 - Each story has an ordered, append-only event history. It must support both
   read-only reconstruction of decisions/state and controlled recovery from
   a chosen checkpoint as a new, linked attempt. A commit anchors code state;
@@ -106,7 +118,7 @@ provider decision.
 
 ## Ready-for-review bar (Q27)
 
-QA, on the integrated commit:
+verifier, on the integrated commit:
 
 1. Tries each acceptance criterion against the running app with its own
    requests, before reading the developer's tests.
@@ -130,7 +142,7 @@ agentic-software-factory/         # pnpm workspace root
     chief-of-staff/            # role harness with skills/*/SKILL.md, policies/routing.yaml
     architect/
     developer/
-    critic/
+    verifier/
     merge/
   config/
     agents/                    # per-instance role, model override, hub URL
@@ -178,7 +190,7 @@ selected by config; nothing outside their package imports a concrete impl.
 not require changes to the stages before it.
 
 Any state can escalate to `needs_human` (questions answered in the web UI).
-QA rejection, integration conflicts, CI failures, retries and recovery need
+A verifier rejection, integration conflicts, CI failures, retries and recovery need
 explicit transitions before this outline becomes a complete state machine;
 candidate consensus applies only if multiple code candidates are enabled.
 
@@ -187,7 +199,7 @@ candidate consensus applies only if multiple code candidates are enabled.
 - **Foundation:** pnpm monorepo, SQLite Hub, registration, durable queue,
   event capture, inspect replay, API and basic web UI. Prove with an echo agent.
 - **Linear slice:** CoS triage/routing -> architect(s) -> plan review -> one
-  developer/worktree -> integration -> independent QA -> reviewable PR.
+  developer/worktree -> integration -> independent verifier -> reviewable PR.
   Define execution/verification and recovery contracts alongside this slice.
 - **Expansion:** evaluate parallel code candidates and consensus after the
   linear slice works; extend providers, controlled re-drive, observability
