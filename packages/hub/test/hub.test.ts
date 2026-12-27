@@ -6,6 +6,15 @@ import Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp, HubStore, migrations } from '@factory/hub';
+import type { Limits } from '@factory/hub';
+
+const fixtureLimits: Limits = {
+  plan_reworks: 2,
+  verifier_rejections: 2,
+  crash_retries: 2,
+  developer_attempts: 5,
+  plan_reworks_with_two_architects: 1,
+};
 
 const leaseMs = 1_000;
 let now: number;
@@ -15,7 +24,7 @@ let app: FastifyInstance;
 
 const open = () => {
   store = new HubStore(join(directory, 'hub.sqlite'), { leaseMs, crashRetries: 1, now: () => now });
-  app = buildApp(store);
+  app = buildApp(store, { limits: { current: fixtureLimits } });
 };
 
 const close = async () => {
@@ -90,7 +99,7 @@ describe('registration', () => {
 
 it('serves the web UI next to the API', async () => {
   writeFileSync(join(directory, 'index.html'), '<title>Hub</title>');
-  const web = buildApp(store, { webRoot: directory });
+  const web = buildApp(store, { webRoot: directory, limits: { current: fixtureLimits } });
   const page = await web.inject({ method: 'GET', url: '/' });
   expect(page.headers['content-type']).toContain('text/html');
   expect(page.body).toBe('<title>Hub</title>');
@@ -113,6 +122,10 @@ describe('queue', () => {
 
   it('rejects a job for an unknown role', async () => {
     expect((await post('/jobs', { role: 'waiter', type: 'test', payload: null })).statusCode).toBe(400);
+  });
+
+  it('refuses a job that names a story, which only the story history may do', async () => {
+    expect((await post('/jobs', { role: 'echo', type: 'test', payload: null, storyId: 'x' })).statusCode).toBe(400);
   });
 
   it('stores a result and accepts the same report twice', async () => {
@@ -215,5 +228,16 @@ describe('migrations', () => {
     expect(migrated.listAgents()).toMatchObject([{ id: 'critic-1', role: 'verifier' }]);
     expect(migrated.listJobs()).toMatchObject([{ role: 'verifier' }]);
     migrated.close();
+  });
+
+  it('adds the story tables to a database from the previous version', () => {
+    const upgraded = new HubStore(legacyDatabase(2));
+    try {
+      const story = upgraded.submitStory({ title: 'T', description: 'D' }, fixtureLimits);
+      expect(upgraded.listStories()).toMatchObject([{ id: story.id, title: 'T' }]);
+      expect(upgraded.getStory(story.id).events).toHaveLength(2);
+    } finally {
+      upgraded.close();
+    }
   });
 });

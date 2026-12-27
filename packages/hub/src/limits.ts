@@ -22,6 +22,11 @@ export const limitsSchema = z.strictObject({
 });
 export type Limits = z.infer<typeof limitsSchema>;
 
+/** Supplies the limits in force. `LimitsWatcher` reads them from a file; a plain object can stand in for tests. */
+export interface LimitsSource {
+  readonly current: Limits;
+}
+
 /** Reads and checks a limits file. Throws, saying why, when it is missing or unusable. */
 export function loadLimits(path: string): Limits {
   let text: string;

@@ -2,14 +2,14 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
-import { loadLimits } from './limits.js';
+import { LimitsWatcher } from './limits.js';
 import { HubStore } from './store.js';
 
 // The Hub refuses to start when the limits file is missing or unusable.
 const limitsPath = resolve(process.env.HUB_LIMITS ?? 'config/policies/limits.yaml');
-let crashRetries: number;
+let limits: LimitsWatcher;
 try {
-  crashRetries = loadLimits(limitsPath).crash_retries;
+  limits = new LimitsWatcher(limitsPath);
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
@@ -18,8 +18,8 @@ try {
 const databasePath = resolve(process.env.HUB_DB ?? 'data/hub.sqlite');
 mkdirSync(dirname(databasePath), { recursive: true });
 
-const store = new HubStore(databasePath, { crashRetries });
-const app = buildApp(store, { webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)) });
+const store = new HubStore(databasePath, { crashRetries: limits.current.crash_retries });
+const app = buildApp(store, { webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)), limits });
 const sweep = setInterval(() => {
   store.releaseExpiredClaims();
 }, 5_000);

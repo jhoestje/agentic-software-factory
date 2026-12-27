@@ -27,8 +27,9 @@ API; echo agent; web UI for agents and jobs. See `README.md` and `AGENTS.md`.
 Missing from the Foundation milestone: stories, the event log and replay.
 Next slice approved by the user 2026-12-26; all five of its decisions accepted
 as recommended and recorded as Q41-Q45 in the plan. The design, with build
-order, is in `foundation-build-plan.md`; its steps 0-1 are done (verifier
-rename; limits file; 42 tests passing). Steps 2-5 remain:
+order, is in `foundation-build-plan.md`; its steps 0-2 are done (verifier
+rename; limits file; story tables, history and API; 53 tests passing).
+Steps 3-5 remain:
 
 1. `stories`, `story_runs` and `story_events` tables, each event written in the
    same transaction as the state change it describes.

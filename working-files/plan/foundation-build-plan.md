@@ -4,7 +4,7 @@ Status: approved by the user, 2026-12-26; all five decisions in "Decisions for
 the human" accepted as recommended and recorded as Q41-Q45 in
 `software-factory-plan.md`. Covers the "Next slice" in `agent-team-working.md`.
 Decisions cited as Q-numbers are in `software-factory-plan.md`. Build steps
-0-1 are done; `pnpm verify` passes with 42 tests.
+0-2 are done; `pnpm verify` passes with 53 tests.
 
 ## Goal
 
@@ -266,7 +266,7 @@ option of `HubStore`, which only tests set today.
   stay in use and the Hub logs a warning.
 - Given `crash_retries: 1`, when a job is lost twice, then it is `dead`.
 
-### 2. Stories and history
+### 2. Stories and history — done, 2026-12-26
 
 Tables, `POST /stories`, `GET /stories`, `GET /stories/:id`. A new story gets
 `StorySubmitted` and `RunStarted`; no job yet.

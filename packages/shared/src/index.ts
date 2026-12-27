@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export * from './stories.js';
+
 const name = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, 'use lowercase letters, digits and hyphens');
 
 export const registerRequest = z.strictObject({
@@ -46,7 +48,6 @@ export const enqueueRequest = z.strictObject({
   role: name,
   type: z.string().min(1).max(100),
   payload: z.json(),
-  storyId: z.string().min(1).optional(),
 });
 export type EnqueueRequest = z.infer<typeof enqueueRequest>;
 

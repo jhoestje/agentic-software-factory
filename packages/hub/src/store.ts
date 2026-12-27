@@ -1,6 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import type { AgentView, ClaimRef, EnqueueRequest, Job, JobState, RegisterRequest, ReportRequest } from '@factory/shared';
+import type {
+  AgentView,
+  ClaimRef,
+  EnqueueRequest,
+  Job,
+  JobState,
+  RegisterRequest,
+  ReportRequest,
+  StoryDetail,
+  StoryEvent,
+  StorySubmitRequest,
+  StoryView,
+} from '@factory/shared';
 import Database from 'better-sqlite3';
+import { type Limits } from './limits.js';
 import { roleCatalog } from './role-catalog.js';
 
 /**
@@ -37,6 +50,40 @@ export const migrations = [
    CREATE INDEX queue_by_state_role ON queue (state, role_target, id);`,
   `UPDATE agents SET role = 'verifier' WHERE role = 'critic';
    UPDATE queue SET role_target = 'verifier' WHERE role_target = 'critic';`,
+  `CREATE TABLE stories (
+     id TEXT PRIMARY KEY,
+     title TEXT NOT NULL,
+     description TEXT NOT NULL,
+     acceptance_criteria TEXT NOT NULL,
+     created_at INTEGER NOT NULL
+   ) STRICT;
+   CREATE TABLE story_runs (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     story_id TEXT NOT NULL REFERENCES stories (id),
+     number INTEGER NOT NULL,
+     state TEXT NOT NULL,
+     started_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL,
+     UNIQUE (story_id, number)
+   ) STRICT;
+   CREATE TABLE story_events (
+     story_id TEXT NOT NULL REFERENCES stories (id),
+     sequence INTEGER NOT NULL,
+     run_id INTEGER NOT NULL REFERENCES story_runs (id),
+     type TEXT NOT NULL,
+     actor TEXT NOT NULL,
+     payload TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     PRIMARY KEY (story_id, sequence)
+   ) STRICT, WITHOUT ROWID;
+   CREATE TRIGGER story_events_no_update BEFORE UPDATE ON story_events
+     BEGIN SELECT RAISE(ABORT, 'story events are append-only'); END;
+   CREATE TRIGGER story_events_no_delete BEFORE DELETE ON story_events
+     BEGIN SELECT RAISE(ABORT, 'story events are append-only'); END;
+   ALTER TABLE queue ADD COLUMN run_id INTEGER REFERENCES story_runs (id);
+   ALTER TABLE queue ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 3;
+   CREATE UNIQUE INDEX one_open_job_per_run ON queue (run_id)
+     WHERE run_id IS NOT NULL AND state IN ('pending', 'claimed');`,
 ];
 
 interface AgentRow {
@@ -64,6 +111,22 @@ interface JobRow {
   error: string | null;
   created_at: number;
   updated_at: number;
+}
+
+interface StoryRow {
+  id: string;
+  title: string;
+  description: string;
+  acceptance_criteria: string;
+  created_at: number;
+}
+
+interface StoryEventRow {
+  sequence: number;
+  type: string;
+  actor: string;
+  payload: string;
+  created_at: number;
 }
 
 export class StoreError extends Error {
@@ -164,15 +227,15 @@ export class HubStore {
       }));
   }
 
-  enqueue({ role, type, payload, storyId }: EnqueueRequest): Job {
+  enqueue({ role, type, payload }: EnqueueRequest): Job {
     this.#requireRole(role);
     const now = this.#now();
     const { lastInsertRowid } = this.#db
       .prepare(
         `INSERT INTO queue (story_id, role_target, type, payload, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+         VALUES (NULL, ?, ?, ?, ?, ?)`,
       )
-      .run(storyId ?? null, role, type, JSON.stringify(payload), now, now);
+      .run(role, type, JSON.stringify(payload), now, now);
     return this.getJob(Number(lastInsertRowid));
   }
 
@@ -227,6 +290,55 @@ export class HubStore {
       .prepare<[string | null], JobRow>('SELECT * FROM queue WHERE state = coalesce(?, state) ORDER BY id')
       .all(state ?? null)
       .map(toJob);
+  }
+
+  /** Saves a submitted story, its first run and its first events in one transaction. */
+  submitStory(input: StorySubmitRequest, limits: Limits): StoryView {
+    return this.#transaction(() => {
+      const id = randomUUID();
+      const now = this.#now();
+      const criteria = input.criteria ?? [];
+      this.#db
+        .prepare('INSERT INTO stories (id, title, description, acceptance_criteria, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(id, input.title, input.description, JSON.stringify(criteria), now);
+      const { lastInsertRowid } = this.#db
+        .prepare('INSERT INTO story_runs (story_id, number, state, started_at, updated_at) VALUES (?, 1, ?, ?, ?)')
+        .run(id, '{}', now, now);
+      const runId = Number(lastInsertRowid);
+      this.#appendEvent(
+        id,
+        runId,
+        'StorySubmitted',
+        'human',
+        { title: input.title, description: input.description, criteria },
+        now,
+      );
+      this.#appendEvent(id, runId, 'RunStarted', 'hub', { runNumber: 1, limits }, now);
+      return this.getStory(id).story;
+    });
+  }
+
+  listStories(): StoryView[] {
+    return this.#db.prepare<[], StoryRow>('SELECT * FROM stories ORDER BY created_at, id').all().map(toStoryView);
+  }
+
+  getStory(id: string): StoryDetail {
+    const row = this.#db.prepare<[string], StoryRow>('SELECT * FROM stories WHERE id = ?').get(id);
+    if (!row) throw new StoreError(404, `Story ${id} does not exist`);
+    const events = this.#db
+      .prepare<[string], StoryEventRow>('SELECT * FROM story_events WHERE story_id = ? ORDER BY sequence')
+      .all(id)
+      .map(toStoryEvent);
+    return { story: toStoryView(row), events };
+  }
+
+  #appendEvent(storyId: string, runId: number, type: string, actor: string, payload: unknown, now: number): void {
+    this.#db
+      .prepare(
+        `INSERT INTO story_events (story_id, sequence, run_id, type, actor, payload, created_at)
+         VALUES (?, (SELECT coalesce(max(sequence), 0) + 1 FROM story_events WHERE story_id = ?), ?, ?, ?, ?, ?)`,
+      )
+      .run(storyId, storyId, runId, type, actor, JSON.stringify(payload), now);
   }
 
   #releaseClaims(condition: 'claimed_by = ?' | 'lease_expires_at <= ?', parameter: string | number): void {
@@ -289,5 +401,25 @@ function toJob(row: JobRow): Job {
     error: row.error,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+function toStoryView(row: StoryRow): StoryView {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    criteria: JSON.parse(row.acceptance_criteria) as StoryView['criteria'],
+    createdAt: row.created_at,
+  };
+}
+
+function toStoryEvent(row: StoryEventRow): StoryEvent {
+  return {
+    sequence: row.sequence,
+    type: row.type,
+    actor: row.actor,
+    payload: JSON.parse(row.payload) as StoryEvent['payload'],
+    createdAt: row.created_at,
   };
 }

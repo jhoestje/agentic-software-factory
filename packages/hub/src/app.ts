@@ -8,18 +8,24 @@ import {
   type RegisterResponse,
   reportRequest,
   sessionRequest,
+  storySubmitRequest,
 } from '@factory/shared';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { z, ZodError } from 'zod';
+import { type LimitsSource } from './limits.js';
 import { roleCatalog } from './role-catalog.js';
 import { type HubStore, StoreError } from './store.js';
 
 const agentParams = z.object({ id: z.string() });
 const jobParams = z.object({ id: z.coerce.number().int().positive() });
 const jobQuery = z.strictObject({ state: jobState.optional() });
+const storyParams = z.object({ id: z.string().min(1) });
 
-export function buildApp(store: HubStore, { webRoot }: { webRoot?: string } = {}): FastifyInstance {
+export function buildApp(
+  store: HubStore,
+  { webRoot, limits }: { webRoot?: string; limits: LimitsSource },
+): FastifyInstance {
   const app = Fastify();
   if (webRoot) app.register(fastifyStatic, { root: webRoot });
 
@@ -63,6 +69,12 @@ export function buildApp(store: HubStore, { webRoot }: { webRoot?: string } = {}
   app.post('/jobs/:id/report', (request) =>
     store.report(jobParams.parse(request.params).id, reportRequest.parse(request.body)),
   );
+
+  app.get('/stories', () => store.listStories());
+  app.post('/stories', (request, reply) =>
+    reply.code(201).send(store.submitStory(storySubmitRequest.parse(request.body), limits.current)),
+  );
+  app.get('/stories/:id', (request) => store.getStory(storyParams.parse(request.params).id));
 
   return app;
 }

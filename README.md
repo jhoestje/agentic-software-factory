@@ -127,6 +127,9 @@ stop when its abort signal fires.
 | GET | `/jobs`, `/jobs?state=pending`, `/jobs/:id` | Inspect the queue |
 | POST | `/jobs` | Queue a job |
 | POST | `/jobs/:id/report` | Record `done` or `failed` |
+| GET | `/stories` | Stories submitted so far |
+| POST | `/stories` | Submit a story: title, description and optional criteria |
+| GET | `/stories/:id` | One story and its event history |
 
 For example, in a POSIX shell such as Git Bash:
 

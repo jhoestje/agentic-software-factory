@@ -1,7 +1,16 @@
 import { type RoleHandler, handlers, runAgent } from '@factory/agent-runtime';
 import { buildApp, HubStore } from '@factory/hub';
+import type { Limits } from '@factory/hub';
 import type { Job, JobState } from '@factory/shared';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+const fixtureLimits: Limits = {
+  plan_reworks: 2,
+  verifier_rejections: 2,
+  crash_retries: 2,
+  developer_attempts: 5,
+  plan_reworks_with_two_architects: 1,
+};
 
 let store: HubStore;
 let app: ReturnType<typeof buildApp>;
@@ -11,7 +20,7 @@ let running: Promise<void>[];
 
 const openHub = async (onPort: number) => {
   store = new HubStore(':memory:', { leaseMs: 300 });
-  app = buildApp(store);
+  app = buildApp(store, { limits: { current: fixtureLimits } });
   port = Number(new URL(await app.listen({ host: '127.0.0.1', port: onPort })).port);
 };
 
