@@ -4,7 +4,7 @@ Status: approved by the user, 2026-12-26; all five decisions in "Decisions for
 the human" accepted as recommended and recorded as Q41-Q45 in
 `software-factory-plan.md`. Covers the "Next slice" in `agent-team-working.md`.
 Decisions cited as Q-numbers are in `software-factory-plan.md`. Build steps
-0-2 are done; `pnpm verify` passes with 53 tests.
+0-3 are done; `pnpm verify` passes with 107 tests.
 
 ## Goal
 
@@ -50,7 +50,8 @@ agent --> claim / report --> HubStore --> workflow.ts   what happens next?
 2. **One transaction.** An event, the state it produces and the next job are
    saved together or not at all. A crash cannot leave a story half-moved.
 3. **Rules are pure functions.** `apply(state, event)` produces the new state.
-   `next(state, event, limits)` decides what follows. Neither reads the
+   `next(state, event)` decides what follows, from the state after the event;
+   the state holds the run's limits. Neither reads the
    database, clock or files, so live work and replay run the same `apply`.
 4. **History only grows.** The database itself refuses to change or delete an
    event.
@@ -277,7 +278,10 @@ Tables, `POST /stories`, `GET /stories`, `GET /stories/:id`. A new story gets
 - Given an existing event, when anything tries to change or delete it, then the
   database refuses.
 
-### 3. Workflow
+### 3. Workflow — done, 2026-12-27
+
+Stricter than first written: triage must return at least one criterion, and a
+`pass` with any failed check is refused.
 
 `workflow.ts`, story jobs, questions and answers.
 

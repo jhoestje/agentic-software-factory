@@ -8,6 +8,11 @@
   HTTP routes, `src/role-catalog.ts` the roles, `src/limits.ts` the workflow
   limits from `config/policies/limits.yaml`. Change the database by adding to
   `migrations`, not by editing an entry that has been released.
+- Stories: `src/workflow.ts` in the Hub holds the rules (what an event changes and
+  what follows from it) and must not read the database, clock or files.
+  `src/story-log.ts` holds the SQL. `HubStore` owns every transaction and records
+  all story events through `#record`. Never change the meaning of a released event
+  or a stored story state field; add an optional field or a new event type.
 - `packages/agent-runtime`: `src/agent.ts` is the register/claim/report loop,
   `src/handlers.ts` maps a role to the code that does its work.
 - `packages/web`: React UI, served by the Hub from `packages/web/dist`. `src/hub.ts`

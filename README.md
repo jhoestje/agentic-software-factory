@@ -6,16 +6,16 @@ to a pull request that a human reviews and merges.
 A central **Hub** queues the work. Each **agent** has one role, such as
 architect or developer, and takes jobs for that role from the Hub.
 
-> **Status: early development.** The job queue, the agent loop and a basic web UI
-> work. No AI model is connected yet: the only working agent is `echo`, which
+> **Status: early development.** The job queue, the story workflow, the agent loop
+> and a basic web UI work. No AI model is connected yet: the only working agent is `echo`, which
 > returns whatever it is sent.
 
 | Works today | Planned |
 |-------------|---------|
-| Job queue that survives restarts | Stories that move through each role automatically |
-| Agent registration, heartbeats and crash recovery | Chief of staff, architect, developer and verifier agents |
-| Web UI for agents and jobs | Local models through Ollama, with cloud models as an option |
-| | Isolated worktrees and containers, then pull requests |
+| Job queue that survives restarts | Stories in the web UI; for now they are only in the API |
+| Stories that move from stage to stage, ask the human and keep a full history | Chief of staff, architect, developer and verifier agents |
+| Agent registration, heartbeats and crash recovery | Local models through Ollama, with cloud models as an option |
+| Web UI for agents and jobs | Isolated worktrees and containers, then pull requests |
 
 ## Quick start
 
@@ -61,6 +61,25 @@ web UI --> Hub (API + SQLite queue) <-- agents ask for jobs and report results
 An agent that is silent for 30 seconds is offline and loses its job, which goes
 back to the queue. A job lost three times becomes `dead`. A job the agent
 reports as `failed` is not retried.
+
+### Stories
+
+A submitted story moves through these stages. When a job ends, the Hub decides
+what follows and queues the next one:
+
+`triage` -> `planning` -> `plan-review` -> `development` -> `verification` -> `ready-for-review`
+
+- A plan review can send the story back to planning, and verification can send it
+  back to development. After the number of send-backs in
+  [`limits.yaml`](config/policies/limits.yaml), the Hub asks the human instead.
+- The Hub also asks the human when an agent has a question, reports a failure,
+  returns a result that breaks the rules, or is lost too often. The answer runs
+  the same stage again.
+- A story uses the limits that were in force when it was submitted.
+- Every step is saved as an event that cannot be changed or deleted.
+
+The result each stage must return is defined in
+[`stories.ts`](packages/shared/src/stories.ts).
 
 | Package | Contents |
 |---------|----------|
@@ -127,9 +146,10 @@ stop when its abort signal fires.
 | GET | `/jobs`, `/jobs?state=pending`, `/jobs/:id` | Inspect the queue |
 | POST | `/jobs` | Queue a job |
 | POST | `/jobs/:id/report` | Record `done` or `failed` |
-| GET | `/stories` | Stories submitted so far |
-| POST | `/stories` | Submit a story: title, description and optional criteria |
-| GET | `/stories/:id` | One story and its event history |
+| GET | `/stories` | Stories, their stage and whether they need the human |
+| POST | `/stories` | Submit a story (title, description, optional criteria) and queue its first job |
+| GET | `/stories/:id` | One story, its open question and its event history |
+| POST | `/stories/:id/answer` | Answer the open question, named by its `sequence` |
 
 For example, in a POSIX shell such as Git Bash:
 

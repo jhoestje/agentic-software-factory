@@ -27,9 +27,9 @@ API; echo agent; web UI for agents and jobs. See `README.md` and `AGENTS.md`.
 Missing from the Foundation milestone: stories, the event log and replay.
 Next slice approved by the user 2026-12-26; all five of its decisions accepted
 as recommended and recorded as Q41-Q45 in the plan. The design, with build
-order, is in `foundation-build-plan.md`; its steps 0-2 are done (verifier
-rename; limits file; story tables, history and API; 53 tests passing).
-Steps 3-5 remain:
+order, is in `foundation-build-plan.md`; its steps 0-3 are done (verifier
+rename; limits file; story tables, history and API; workflow, questions and
+answers; 107 tests passing). Steps 4-5 remain (items 3 and 5 below):
 
 1. `stories`, `story_runs` and `story_events` tables, each event written in the
    same transaction as the state change it describes.
@@ -47,6 +47,12 @@ Waiting on the user: an empty GitHub repo for the pilot app at
 remote). It needs a first commit before worktrees and a repo before PRs. Match
 the remote's object format before committing (the factory remote uses SHA-256;
 the app was initialized with the default).
+
+Requested 2026-12-26 and decided the same day (plan Q46-Q48): the hub polls a
+private GitHub project board and pulls the stories that sit in a configurable
+ready column and carry configurable labels. Import once, criteria start empty
+(triage fills them), pull-only, poller built after step 3. Step 3 is
+done, so the next action is the poller or step 4 (replay).
 
 Agreed 2026-12-24: human merges for now, as a replaceable step (plan Q21). The
 supplied prompt, `verify.py` and `chief_of_staff_workflow.png` show autopilot

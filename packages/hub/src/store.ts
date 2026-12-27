@@ -1,20 +1,24 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  AgentView,
-  ClaimRef,
-  EnqueueRequest,
-  Job,
-  JobState,
-  RegisterRequest,
-  ReportRequest,
-  StoryDetail,
-  StoryEvent,
-  StorySubmitRequest,
-  StoryView,
+import {
+  type AgentView,
+  type ClaimRef,
+  type EnqueueRequest,
+  type Job,
+  type JobState,
+  type RegisterRequest,
+  type ReportRequest,
+  type StoryAnswerRequest,
+  type StoryDetail,
+  type StorySubmitRequest,
+  type StoryView,
+  type WorkStage,
+  workStage,
 } from '@factory/shared';
 import Database from 'better-sqlite3';
 import { type Limits } from './limits.js';
 import { roleCatalog } from './role-catalog.js';
+import { StoryLog } from './story-log.js';
+import { type EventPayload, type EventType, jobPayload, limitsOf, next, resultProblem, stageRole } from './workflow.js';
 
 /**
  * The database schema history. Append new entries; an entry that has been
@@ -111,22 +115,7 @@ interface JobRow {
   error: string | null;
   created_at: number;
   updated_at: number;
-}
-
-interface StoryRow {
-  id: string;
-  title: string;
-  description: string;
-  acceptance_criteria: string;
-  created_at: number;
-}
-
-interface StoryEventRow {
-  sequence: number;
-  type: string;
-  actor: string;
-  payload: string;
-  created_at: number;
+  run_id: number | null;
 }
 
 export class StoreError extends Error {
@@ -141,7 +130,7 @@ export class StoreError extends Error {
 export interface StoreOptions {
   /** How long an agent may stay silent before it is offline and its claim is released. */
   readonly leaseMs?: number;
-  /** Claims a job may lose before it is dead; from `crash_retries` in the limits file. */
+  /** Claims a job outside a story may lose before it is dead. A story's jobs use the limits its run started with. */
   readonly crashRetries?: number;
   readonly now?: () => number;
 }
@@ -151,6 +140,7 @@ export class HubStore {
   readonly #maxAttempts: number;
   readonly #now: () => number;
   readonly #db: Database.Database;
+  readonly #stories: StoryLog;
 
   constructor(path: string, { leaseMs = 30_000, crashRetries = 2, now = Date.now }: StoreOptions = {}) {
     this.leaseMs = leaseMs;
@@ -161,6 +151,7 @@ export class HubStore {
     this.#db.pragma('journal_mode = WAL');
     this.#db.pragma('foreign_keys = ON');
     this.#migrate();
+    this.#stories = new StoryLog(this.#db);
   }
 
   close(): void {
@@ -229,22 +220,15 @@ export class HubStore {
 
   enqueue({ role, type, payload }: EnqueueRequest): Job {
     this.#requireRole(role);
-    const now = this.#now();
-    const { lastInsertRowid } = this.#db
-      .prepare(
-        `INSERT INTO queue (story_id, role_target, type, payload, created_at, updated_at)
-         VALUES (NULL, ?, ?, ?, ?, ?)`,
-      )
-      .run(role, type, JSON.stringify(payload), now, now);
-    return this.getJob(Number(lastInsertRowid));
+    return this.getJob(this.#insertJob(role, type, payload, this.#maxAttempts));
   }
 
   /** Leases the oldest pending job for the agent's role. */
   claim(agentId: string, sessionId: string): Job | null {
     return this.#transaction(() => {
-      const { role } = this.#touch(agentId, sessionId);
-      this.releaseExpiredClaims();
+      const agent = this.#touch(agentId, sessionId);
       const now = this.#now();
+      this.#releaseClaims('lease_expires_at <= ?', now);
       const row = this.#db
         .prepare<[string, string, number, number, string], JobRow>(
           `UPDATE queue SET state = 'claimed', attempt = attempt + 1, claimed_by = ?, claim_session = ?,
@@ -252,33 +236,55 @@ export class HubStore {
            WHERE id = (SELECT id FROM queue WHERE state = 'pending' AND role_target = ? ORDER BY id LIMIT 1)
            RETURNING *`,
         )
-        .get(agentId, sessionId, now + this.leaseMs, now, role);
-      return row ? toJob(row) : null;
+        .get(agentId, sessionId, now + this.leaseMs, now, agent.role);
+      if (!row) return null;
+      if (row.run_id !== null)
+        this.#record(row.run_id, 'JobClaimed', `agent:${agentId}`, {
+          ...jobRef(row),
+          role: agent.role,
+          model: agent.model,
+          configHash: agent.config_hash,
+        });
+      return toJob(row);
     });
   }
 
-  /** Records the outcome of a claimed job. Repeating the same report is safe; a report from a lost claim is refused. */
+  /**
+   * Records the outcome of a claimed job and moves its story on. Repeating the same report is safe; a report from
+   * a lost claim is refused. A story result that breaks the rules is accepted but recorded as a failure.
+   */
   report(jobId: number, { sessionId, attempt, outcome }: ReportRequest): Job {
     return this.#transaction(() => {
       const row = this.#jobRow(jobId);
       const owned = row.claim_session === sessionId && row.attempt === attempt;
-      if (owned && row.state === outcome.state) return toJob(row);
+      // A failed job that kept a result was reported as done and turned down by the Hub.
+      const reported = row.result === null ? row.state : 'done';
+      if (owned && reported === outcome.state) return toJob(row);
       if (!owned || row.state !== 'claimed') throw new StoreError(409, 'The agent no longer owns this job');
+      const problem =
+        row.run_id !== null && outcome.state === 'done'
+          ? resultProblem(this.#stories.run(row.run_id).state, workStage.parse(row.type), outcome.result)
+          : undefined;
+      const recorded = problem === undefined ? outcome : { state: 'failed' as const, error: problem };
       this.#db
         .prepare('UPDATE queue SET state = ?, result = ?, error = ?, lease_expires_at = NULL, updated_at = ? WHERE id = ?')
         .run(
-          outcome.state,
+          recorded.state,
           outcome.state === 'done' ? JSON.stringify(outcome.result) : null,
-          outcome.state === 'failed' ? outcome.error : null,
+          recorded.state === 'failed' ? recorded.error : null,
           this.#now(),
           jobId,
         );
+      if (row.run_id !== null)
+        this.#record(row.run_id, 'JobFinished', `agent:${String(row.claimed_by)}`, { ...jobRef(row), outcome: recorded });
       return this.getJob(jobId);
     });
   }
 
   releaseExpiredClaims(): void {
-    this.#releaseClaims('lease_expires_at <= ?', this.#now());
+    this.#transaction(() => {
+      this.#releaseClaims('lease_expires_at <= ?', this.#now());
+    });
   }
 
   getJob(id: number): Job {
@@ -292,65 +298,95 @@ export class HubStore {
       .map(toJob);
   }
 
-  /** Saves a submitted story, its first run and its first events in one transaction. */
+  /** Saves a story and queues its first job. */
   submitStory(input: StorySubmitRequest, limits: Limits): StoryView {
     return this.#transaction(() => {
-      const id = randomUUID();
-      const now = this.#now();
-      const criteria = input.criteria ?? [];
-      this.#db
-        .prepare('INSERT INTO stories (id, title, description, acceptance_criteria, created_at) VALUES (?, ?, ?, ?, ?)')
-        .run(id, input.title, input.description, JSON.stringify(criteria), now);
-      const { lastInsertRowid } = this.#db
-        .prepare('INSERT INTO story_runs (story_id, number, state, started_at, updated_at) VALUES (?, 1, ?, ?, ?)')
-        .run(id, '{}', now, now);
-      const runId = Number(lastInsertRowid);
-      this.#appendEvent(
-        id,
-        runId,
-        'StorySubmitted',
-        'human',
-        { title: input.title, description: input.description, criteria },
-        now,
-      );
-      this.#appendEvent(id, runId, 'RunStarted', 'hub', { runNumber: 1, limits }, now);
-      return this.getStory(id).story;
+      const { id, storyId } = this.#stories.create(input, this.#now());
+      const { title, description, criteria = [] } = input;
+      this.#record(id, 'StorySubmitted', 'human', { title, description, criteria });
+      this.#record(id, 'RunStarted', 'hub', { runNumber: 1, limits });
+      return this.getStory(storyId).story;
+    });
+  }
+
+  /** Answers a story's open question, which reruns the stage that asked. */
+  answerStory(storyId: string, answer: StoryAnswerRequest): StoryDetail {
+    return this.#transaction(() => {
+      const run = this.#stories.latestRun(storyId);
+      if (!run) throw new StoreError(404, `Story ${storyId} does not exist`);
+      if (run.state.question?.sequence !== answer.sequence) throw new StoreError(409, 'This question is not open');
+      this.#record(run.id, 'HumanAnswered', 'human', answer);
+      return this.getStory(storyId);
     });
   }
 
   listStories(): StoryView[] {
-    return this.#db.prepare<[], StoryRow>('SELECT * FROM stories ORDER BY created_at, id').all().map(toStoryView);
+    return this.#stories.list();
   }
 
   getStory(id: string): StoryDetail {
-    const row = this.#db.prepare<[string], StoryRow>('SELECT * FROM stories WHERE id = ?').get(id);
-    if (!row) throw new StoreError(404, `Story ${id} does not exist`);
-    const events = this.#db
-      .prepare<[string], StoryEventRow>('SELECT * FROM story_events WHERE story_id = ? ORDER BY sequence')
-      .all(id)
-      .map(toStoryEvent);
-    return { story: toStoryView(row), events };
+    const detail = this.#stories.get(id);
+    if (!detail) throw new StoreError(404, `Story ${id} does not exist`);
+    return detail;
   }
 
-  #appendEvent(storyId: string, runId: number, type: string, actor: string, payload: unknown, now: number): void {
-    this.#db
+  /** Adds an event to a run and carries out what follows from it. Must run inside a transaction. */
+  #record<T extends EventType>(runId: number, type: T, actor: string, payload: EventPayload<T>): void {
+    const run = this.#stories.run(runId);
+    const { event, state } = this.#stories.append(run, type, actor, payload, this.#now());
+    const action = next(state, event);
+    switch (action.kind) {
+      case 'none':
+        return;
+      case 'queue': {
+        const { stage } = action;
+        const claims = limitsOf(state).crash_retries + 1;
+        const jobId = this.#insertJob(stageRole[stage], stage, jobPayload(state, stage), claims, run);
+        this.#record(runId, 'JobQueued', 'hub', { jobId, stage });
+        return;
+      }
+      case 'ask': {
+        const { reason, text, stage } = action;
+        this.#record(runId, 'HumanAsked', 'hub', { reason, text, stage });
+        return;
+      }
+      case 'finish':
+        this.#record(runId, 'RunFinished', 'hub', { stage: state.stage });
+    }
+  }
+
+  #insertJob(
+    role: string,
+    type: string,
+    payload: Job['payload'],
+    maxAttempts: number,
+    run?: { readonly id: number; readonly storyId: string },
+  ): number {
+    const now = this.#now();
+    const { lastInsertRowid } = this.#db
       .prepare(
-        `INSERT INTO story_events (story_id, sequence, run_id, type, actor, payload, created_at)
-         VALUES (?, (SELECT coalesce(max(sequence), 0) + 1 FROM story_events WHERE story_id = ?), ?, ?, ?, ?, ?)`,
+        `INSERT INTO queue (story_id, run_id, role_target, type, payload, max_attempts, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(storyId, storyId, runId, type, actor, JSON.stringify(payload), now);
+      .run(run?.storyId ?? null, run?.id ?? null, role, type, JSON.stringify(payload), maxAttempts, now, now);
+    return Number(lastInsertRowid);
   }
 
+  /** Takes jobs away from agents and records it in their stories. Must run inside a transaction. */
   #releaseClaims(condition: 'claimed_by = ?' | 'lease_expires_at <= ?', parameter: string | number): void {
-    this.#db
-      .prepare(
+    const released = this.#db
+      .prepare<[number, string | number], JobRow>(
         `UPDATE queue SET
-           state = CASE WHEN attempt >= ? THEN 'dead' ELSE 'pending' END,
-           error = CASE WHEN attempt >= ? THEN 'Claim lost on the last allowed attempt' END,
+           state = CASE WHEN attempt >= max_attempts THEN 'dead' ELSE 'pending' END,
+           error = CASE WHEN attempt >= max_attempts THEN 'Claim lost on the last allowed attempt' END,
            claimed_by = NULL, claim_session = NULL, lease_expires_at = NULL, updated_at = ?
-         WHERE state = 'claimed' AND ${condition}`,
+         WHERE state = 'claimed' AND ${condition}
+         RETURNING *`,
       )
-      .run(this.#maxAttempts, this.#maxAttempts, this.#now(), parameter);
+      .all(this.#now(), parameter);
+    for (const row of released)
+      if (row.run_id !== null)
+        this.#record(row.run_id, 'JobReleased', 'hub', { ...jobRef(row), dead: row.state === 'dead' });
   }
 
   #touch(agentId: string, sessionId: string): AgentRow {
@@ -404,22 +440,6 @@ function toJob(row: JobRow): Job {
   };
 }
 
-function toStoryView(row: StoryRow): StoryView {
-  return {
-    id: row.id,
-    title: row.title,
-    description: row.description,
-    criteria: JSON.parse(row.acceptance_criteria) as StoryView['criteria'],
-    createdAt: row.created_at,
-  };
-}
-
-function toStoryEvent(row: StoryEventRow): StoryEvent {
-  return {
-    sequence: row.sequence,
-    type: row.type,
-    actor: row.actor,
-    payload: JSON.parse(row.payload) as StoryEvent['payload'],
-    createdAt: row.created_at,
-  };
+function jobRef(row: JobRow): { jobId: number; stage: WorkStage; attempt: number } {
+  return { jobId: row.id, stage: workStage.parse(row.type), attempt: row.attempt };
 }

@@ -1,0 +1,166 @@
+import { apply, initialState, jobPayload, type Limits, next, resultProblem, type StoryState } from '@factory/hub';
+import type { Job, WorkStage } from '@factory/shared';
+import { describe, expect, it } from 'vitest';
+
+const limits: Limits = {
+  plan_reworks: 2,
+  verifier_rejections: 2,
+  crash_retries: 2,
+  developer_attempts: 5,
+  plan_reworks_with_two_architects: 1,
+};
+const at = (stage: StoryState['stage'], changes: Partial<StoryState> = {}): StoryState => ({
+  ...initialState,
+  stage,
+  limits,
+  criteria: ['one', 'two'],
+  openJob: 1,
+  ...changes,
+});
+
+const step = (state: StoryState, type: string, payload: Job['payload'], sequence = 9) => {
+  const event = { sequence, type, actor: 'test', payload, createdAt: 0 };
+  const after = apply(state, event);
+  return { after, action: next(after, event) };
+};
+const finish = (state: StoryState, result: Job['payload']) =>
+  step(state, 'JobFinished', { jobId: 1, stage: state.stage, attempt: 1, outcome: { state: 'done', result } });
+
+const check = (criterion: number, passed = true) => ({ criterion, passed, evidence: 'saw it' });
+const good: Record<WorkStage, Job['payload']> = {
+  triage: { outcome: 'ready', acceptanceCriteria: ['one'], reasons: [], inferred: [] },
+  planning: { outcome: 'ready', plan: 'the plan' },
+  'plan-review': { outcome: 'approve', reasons: [] },
+  development: { outcome: 'ready', summary: 'done' },
+  verification: { outcome: 'pass', findings: [], checks: [check(1), check(2)] },
+};
+const rework = { outcome: 'rework', reasons: ['too vague'] };
+const reject = { outcome: 'reject', findings: ['crashes'], checks: [check(1, false)] };
+const workStages = Object.keys(good) as WorkStage[];
+
+describe('a finished job', () => {
+  it.each([
+    ['triage', 'planning'],
+    ['planning', 'plan-review'],
+    ['plan-review', 'development'],
+    ['development', 'verification'],
+  ] as const)('moves %s on to %s', (from, to) => {
+    const { after, action } = finish(at(from), good[from]);
+    expect(after).toMatchObject({ stage: to, openJob: null });
+    expect(action).toEqual({ kind: 'queue', stage: to });
+  });
+
+  it('ends the run when verification passes', () => {
+    const { after, action } = finish(at('verification'), good.verification);
+    expect(after.stage).toBe('ready-for-review');
+    expect(action).toEqual({ kind: 'finish' });
+  });
+
+  it.each(workStages)('asks the human when %s has a question, and stays there', (stage) => {
+    const { after, action } = finish(at(stage), { outcome: 'question', question: 'Which one?' });
+    expect(after.stage).toBe(stage);
+    expect(action).toEqual({ kind: 'ask', reason: 'question', text: 'Which one?', stage });
+  });
+
+  it.each(workStages)('asks the human when %s fails, and stays there', (stage) => {
+    const outcome = { state: 'failed', error: 'burnt' };
+    const { after, action } = step(at(stage), 'JobFinished', { jobId: 1, stage, attempt: 1, outcome });
+    expect(after.stage).toBe(stage);
+    expect(action).toEqual({ kind: 'ask', reason: 'failure', text: 'burnt', stage });
+  });
+});
+
+describe('limits', () => {
+  it.each([
+    ['plan-review', rework, 'planning', 'planReworks', 'too vague'],
+    ['verification', reject, 'development', 'verifierRejections', 'crashes'],
+  ] as const)('%s may send work back twice before the human is asked', (from, result, to, counter, reason) => {
+    for (const count of [0, 1])
+      expect(finish(at(from, { [counter]: count }), result)).toMatchObject({
+        after: { stage: to, [counter]: count + 1 },
+        action: { kind: 'queue', stage: to },
+      });
+    const { after, action } = finish(at(from, { [counter]: 2 }), result);
+    expect(after.stage).toBe(to);
+    expect(action).toMatchObject({ kind: 'ask', reason: 'limit', stage: to });
+    expect(action).toHaveProperty('text', expect.stringContaining(`3 times; the limit is 2. Last reasons: ${reason}`));
+  });
+
+  it.each([
+    ['planning', 'limit', 0, 2],
+    ['development', 'limit', 2, 0],
+    ['planning', 'question', 2, 2],
+  ] as const)('answering at %s about a %s leaves %i reworks and %i rejections', (stage, reason, reworks, rejections) => {
+    const question = { sequence: 4, reason, text: 'What now?', stage };
+    const state = at(stage, { question, planReworks: 2, verifierRejections: 2 });
+    const { after, action } = step(state, 'HumanAnswered', { sequence: 4, answer: 'Go on' });
+    expect(after).toMatchObject({
+      question: null,
+      planReworks: reworks,
+      verifierRejections: rejections,
+      answers: [{ question: 'What now?', answer: 'Go on' }],
+    });
+    expect(action).toEqual({ kind: 'queue', stage });
+  });
+});
+
+describe('other events', () => {
+  it('starts with triage', () => {
+    expect(step({ ...initialState }, 'RunStarted', { runNumber: 1, limits }).action).toEqual({ kind: 'queue', stage: 'triage' });
+  });
+
+  it('asks the human about a dead job, but not about a job that will be retried', () => {
+    const release = (dead: boolean) => step(at('planning'), 'JobReleased', { jobId: 1, stage: 'planning', attempt: 3, dead });
+    expect(release(false)).toMatchObject({ after: { openJob: 1 }, action: { kind: 'none' } });
+    expect(release(true)).toMatchObject({ after: { openJob: null }, action: { kind: 'ask', reason: 'dead', stage: 'planning' } });
+  });
+
+  it('rejects a history it does not understand', () => {
+    expect(() => step(at('triage'), 'Mystery', {})).toThrow('Unknown story event');
+    expect(() => step(at('triage'), 'HumanAnswered', { sequence: 1, answer: 'x' })).toThrow('no open question');
+  });
+});
+
+describe('results the Hub refuses', () => {
+  it.each(workStages)('accepts a good %s result and refuses a malformed one', (stage) => {
+    expect(resultProblem(at(stage), stage, good[stage])).toBeUndefined();
+    expect(resultProblem(at(stage), stage, { outcome: 'great' })).toContain('wrong format');
+  });
+
+  it.each([
+    ['has no checks', []],
+    ['misses a criterion', [check(1)]],
+    ['contains a failed check', [check(1), check(2), check(2, false)]],
+    ['has blank evidence', [check(1), { ...check(2), evidence: ' ' }]],
+  ])('refuses a pass that %s', (_, checks) => {
+    expect(resultProblem(at('verification'), 'verification', { outcome: 'pass', findings: [], checks })).toBeDefined();
+  });
+
+  it('refuses triage without any criteria, which verification could not check', () => {
+    const result = { outcome: 'ready', acceptanceCriteria: [], reasons: [], inferred: [] };
+    expect(resultProblem(at('triage'), 'triage', result)).toContain('wrong format');
+  });
+});
+
+describe('job payloads', () => {
+  const state = at('triage', {
+    title: 'T',
+    description: 'D',
+    submittedCriteria: ['raw'],
+    plan: 'P',
+    lastReview: ['vague'],
+    findings: ['crashes'],
+  });
+  const base = { title: 'T', description: 'D', answers: [] };
+  const criteria = ['one', 'two'];
+
+  it.each([
+    ['triage', { ...base, criteria: ['raw'] }],
+    ['planning', { ...base, criteria, lastReview: ['vague'] }],
+    ['plan-review', { ...base, criteria, plan: 'P' }],
+    ['development', { ...base, criteria, plan: 'P', findings: ['crashes'] }],
+    ['verification', { ...base, criteria, plan: 'P' }],
+  ] as const)('gives %s only what it needs', (stage, payload) => {
+    expect(jobPayload(state, stage)).toEqual(payload);
+  });
+});

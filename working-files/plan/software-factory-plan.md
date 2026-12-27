@@ -73,6 +73,9 @@ later.
 | Q43 | Stage names | Stages name the work in progress: triage, planning, plan-review, development, verification, ready-for-review; they replace the outline names in the state-machine sketch |
 | Q44 | Limit semantics | A limit counts how many times work is sent back; the next send-back asks the human. Answering a limit question resets that counter |
 | Q45 | Several stories | Allowed at once; each story has one open job and agents take the oldest first |
+| Q46 | GitHub intake | The Hub polls a private GitHub Projects board through the GraphQL API and pulls the issues that sit in a configurable ready column and carry configurable labels. Read-only token from an environment variable (Q12); config file in the Q33 pattern; pull-only, the Hub never writes back; one issue becomes one story through `submitStory` with an optional `source` field on the `StorySubmitted` event; imports dedupe by issue identity |
+| Q47 | Intake criteria and re-sync | Imported stories start with empty criteria; the triage stage fills them. Import once for now; recording GitHub edits as new events (e.g. `StoryUpdated`) is deferred work |
+| Q48 | Intake build order | The poller is built after step 3 (the workflow), so pulled stories flow end to end as soon as the intake exists |
 
 Core verifier prompt (adapted from the user's version; the fix loop goes back
 to the developer instead of the verifier editing code):

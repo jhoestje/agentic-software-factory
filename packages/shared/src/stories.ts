@@ -1,5 +1,15 @@
 import { z } from 'zod';
 
+const nonBlank = z.string().regex(/\S/, 'must not be blank');
+
+/** The stages a story moves through. Each one except the last is also a job type. */
+export const stage = z.enum(['triage', 'planning', 'plan-review', 'development', 'verification', 'ready-for-review']);
+export type Stage = z.infer<typeof stage>;
+
+/** The stages an agent works on. */
+export const workStage = stage.exclude(['ready-for-review']);
+export type WorkStage = z.infer<typeof workStage>;
+
 /** A story as a human submits it. The Hub stores the text exactly as entered. */
 export const storySubmitRequest = z.strictObject({
   title: z.string().min(1),
@@ -14,14 +24,13 @@ export const storyView = z.object({
   title: z.string(),
   description: z.string(),
   criteria: z.array(z.string()),
+  stage,
+  needsHuman: z.boolean(),
   createdAt: z.number(),
 });
 export type StoryView = z.infer<typeof storyView>;
 
-/**
- * One row of a story's history. The shape of `payload` depends on `type`;
- * typed payload schemas come with the workflow.
- */
+/** One row of a story's history. The shape of `payload` depends on `type`. */
 export const storyEvent = z.object({
   sequence: z.number().int().positive(),
   type: z.string(),
@@ -31,6 +40,80 @@ export const storyEvent = z.object({
 });
 export type StoryEvent = z.infer<typeof storyEvent>;
 
-/** A story and its events so far. */
-export const storyDetail = z.object({ story: storyView, events: z.array(storyEvent) });
+/** Why a story asks the human. */
+export const askReason = z.enum(['question', 'failure', 'dead', 'limit']);
+export type AskReason = z.infer<typeof askReason>;
+
+/** An open question, named by the sequence of its event. The answer reruns `stage`. */
+export const storyQuestion = z.object({
+  sequence: z.number().int().positive(),
+  reason: askReason,
+  text: z.string(),
+  stage: workStage,
+});
+export type StoryQuestion = z.infer<typeof storyQuestion>;
+
+/** A story, its open question and its events so far. */
+export const storyDetail = z.object({
+  story: storyView,
+  question: storyQuestion.nullable(),
+  events: z.array(storyEvent),
+});
 export type StoryDetail = z.infer<typeof storyDetail>;
+
+/** An answer to a story's open question. */
+export const storyAnswerRequest = z.strictObject({ sequence: z.number().int().positive(), answer: nonBlank });
+export type StoryAnswerRequest = z.infer<typeof storyAnswerRequest>;
+
+/** A verifier's check of one acceptance criterion, numbered from 1 (Q27). */
+export const verificationCheck = z.strictObject({
+  criterion: z.number().int().positive(),
+  passed: z.boolean(),
+  evidence: nonBlank,
+});
+export type VerificationCheck = z.infer<typeof verificationCheck>;
+
+/** A field the chief of staff inferred, with its confidence (Q10). */
+export const inferredField = z.strictObject({
+  field: nonBlank,
+  value: z.json(),
+  confidence: z.number().min(0).max(1),
+  reason: nonBlank,
+});
+export type InferredField = z.infer<typeof inferredField>;
+
+const questionResult = z.strictObject({ outcome: z.literal('question'), question: nonBlank });
+const reasons = z.array(nonBlank);
+const verification = { findings: z.array(nonBlank), checks: z.array(verificationCheck) };
+
+/** What the agent on each stage may report. Any stage may ask the human a question. */
+export const stageResults = {
+  triage: z.discriminatedUnion('outcome', [
+    z.strictObject({
+      outcome: z.literal('ready'),
+      acceptanceCriteria: z.array(nonBlank).min(1),
+      reasons,
+      inferred: z.array(inferredField),
+    }),
+    questionResult,
+  ]),
+  planning: z.discriminatedUnion('outcome', [
+    z.strictObject({ outcome: z.literal('ready'), plan: nonBlank }),
+    questionResult,
+  ]),
+  'plan-review': z.discriminatedUnion('outcome', [
+    z.strictObject({ outcome: z.literal('approve'), reasons }),
+    z.strictObject({ outcome: z.literal('rework'), reasons: reasons.min(1) }),
+    questionResult,
+  ]),
+  development: z.discriminatedUnion('outcome', [
+    z.strictObject({ outcome: z.literal('ready'), summary: nonBlank }),
+    questionResult,
+  ]),
+  verification: z.discriminatedUnion('outcome', [
+    z.strictObject({ outcome: z.literal('pass'), ...verification }),
+    z.strictObject({ outcome: z.literal('reject'), ...verification, findings: verification.findings.min(1) }),
+    questionResult,
+  ]),
+};
+export type StageResult<S extends WorkStage = WorkStage> = z.infer<(typeof stageResults)[S]>;

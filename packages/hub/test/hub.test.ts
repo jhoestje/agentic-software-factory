@@ -235,7 +235,7 @@ describe('migrations', () => {
     try {
       const story = upgraded.submitStory({ title: 'T', description: 'D' }, fixtureLimits);
       expect(upgraded.listStories()).toMatchObject([{ id: story.id, title: 'T' }]);
-      expect(upgraded.getStory(story.id).events).toHaveLength(2);
+      expect(upgraded.getStory(story.id).events).toHaveLength(3);
     } finally {
       upgraded.close();
     }

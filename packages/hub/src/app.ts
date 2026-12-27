@@ -8,6 +8,7 @@ import {
   type RegisterResponse,
   reportRequest,
   sessionRequest,
+  storyAnswerRequest,
   storySubmitRequest,
 } from '@factory/shared';
 import fastifyStatic from '@fastify/static';
@@ -75,6 +76,9 @@ export function buildApp(
     reply.code(201).send(store.submitStory(storySubmitRequest.parse(request.body), limits.current)),
   );
   app.get('/stories/:id', (request) => store.getStory(storyParams.parse(request.params).id));
+  app.post('/stories/:id/answer', (request) =>
+    store.answerStory(storyParams.parse(request.params).id, storyAnswerRequest.parse(request.body)),
+  );
 
   return app;
 }

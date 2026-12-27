@@ -50,6 +50,8 @@ describe('submitting a story', () => {
       title: 'Export CSV',
       description: 'Add a CSV export button',
       criteria: ['rows are escaped', 'an empty story exports a header'],
+      stage: 'triage',
+      needsHuman: false,
       createdAt: 10_000,
     });
     expect(story.id).toBeTruthy();
@@ -58,8 +60,8 @@ describe('submitting a story', () => {
 
     const detail = await detailOf(story.id);
     expect(detail.story).toEqual(story);
-    expect(detail.events).toHaveLength(2);
-    const [submitted, started] = detail.events;
+    expect(detail.events).toHaveLength(3);
+    const [submitted, started, queued] = detail.events;
     expect(submitted).toEqual({
       sequence: 1,
       type: 'StorySubmitted',
@@ -77,6 +79,14 @@ describe('submitting a story', () => {
       actor: 'hub',
       payload: { runNumber: 1, limits: fixtureLimits },
       createdAt: 10_000,
+    });
+    expect(queued).toMatchObject({ sequence: 3, type: 'JobQueued', actor: 'hub', payload: { jobId: 1, stage: 'triage' } });
+    expect(store.getJob(1)).toMatchObject({
+      storyId: story.id,
+      role: 'chief-of-staff',
+      type: 'triage',
+      state: 'pending',
+      payload: { title: 'Export CSV', criteria: ['rows are escaped', 'an empty story exports a header'] },
     });
   });
 
@@ -154,7 +164,6 @@ describe('the history is append-only', () => {
         `INSERT INTO queue (story_id, role_target, type, payload, state, run_id, created_at, updated_at)
          VALUES (?, 'chief-of-staff', 'triage', '{}', 'pending', 1, 0, 0)`,
       );
-      insert.run(story.id);
       expect(() => insert.run(story.id)).toThrow(/UNIQUE/);
     } finally {
       raw.close();
