@@ -1,0 +1,19 @@
+# The limits in force for new stories. A limit counts how many times work may
+# be sent back; the next one is put to the human. Answering a limit question
+# resets that counter. The limits are copied into a run when it starts, so
+# edits affect only new stories.
+
+# Plan reviews that may answer `rework` before the human is asked.
+plan_reworks: 2
+
+# Verifications that may answer `reject` before the human is asked.
+verifier_rejections: 2
+
+# Claims a job may lose before it is dead. Equals crash_retries + 1 claims in all.
+crash_retries: 2
+
+# Developer attempts inside one development job. The runtime enforces it later.
+developer_attempts: 5
+
+# Plan reworks allowed when two architects review. Unused until then.
+plan_reworks_with_two_architects: 1

@@ -14,7 +14,7 @@ let store: HubStore;
 let app: FastifyInstance;
 
 const open = () => {
-  store = new HubStore(join(directory, 'hub.sqlite'), { leaseMs, maxAttempts: 2, now: () => now });
+  store = new HubStore(join(directory, 'hub.sqlite'), { leaseMs, crashRetries: 1, now: () => now });
   app = buildApp(store);
 };
 

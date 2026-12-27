@@ -5,7 +5,8 @@
 - `packages/shared` holds the Hub protocol as zod schemas; the Hub and agents
   both use them.
 - `packages/hub`: `src/store.ts` holds SQLite data and queue rules, `src/app.ts`
-  HTTP routes, `src/role-catalog.ts` the roles. Change the database by adding to
+  HTTP routes, `src/role-catalog.ts` the roles, `src/limits.ts` the workflow
+  limits from `config/policies/limits.yaml`. Change the database by adding to
   `migrations`, not by editing an entry that has been released.
 - `packages/agent-runtime`: `src/agent.ts` is the register/claim/report loop,
   `src/handlers.ts` maps a role to the code that does its work.

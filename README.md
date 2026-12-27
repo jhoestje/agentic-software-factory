@@ -91,6 +91,7 @@ the rules for database, API and UI changes, for people and coding agents alike.
 |----------------------|---------|---------|
 | `HUB_PORT` | `4100` | Port the Hub listens on |
 | `HUB_DB` | `data/hub.sqlite` | Database file |
+| `HUB_LIMITS` | `config/policies/limits.yaml` | Workflow limits: how many times work may be sent back before the Hub asks the human. The Hub refuses to start when the file is unusable |
 
 Each agent has a JSON file, such as
 [`config/agents/echo-local.json`](config/agents/echo-local.json):

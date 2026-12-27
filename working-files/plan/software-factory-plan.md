@@ -68,6 +68,11 @@ later.
 | Q38 | Verifier role | verifier is now verifier: it starts the app in its own environment and uses it like a real person. More than one verifier may check a PR in a loop, agreed as the workflow supports it. It reports findings back to the developer; the verifier never edits code |
 | Q39 | Verifier prompt | Core prompt below |
 | Q40 | Long-term goal | The two Michelin Kitchen documents (Blueprint and Implementation Document Pack) are the long-term goal; this plan is a step toward them. Decisions here stay in force until the human changes them one by one, tracked in `blueprint-comparison.md` |
+| Q41 | Second architect | Ask the human when plan reworks reach the limit; the second architect comes with the Chief of Staff harness, not the foundation slice |
+| Q42 | Story end state | Stories end at `ready-for-review` in the foundation slice; no code or PR sits behind it yet |
+| Q43 | Stage names | Stages name the work in progress: triage, planning, plan-review, development, verification, ready-for-review; they replace the outline names in the state-machine sketch |
+| Q44 | Limit semantics | A limit counts how many times work is sent back; the next send-back asks the human. Answering a limit question resets that counter |
+| Q45 | Several stories | Allowed at once; each story has one open job and agents take the oldest first |
 
 Core verifier prompt (adapted from the user's version; the fix loop goes back
 to the developer instead of the verifier editing code):

@@ -1,8 +1,10 @@
 # Foundation Build Plan: Stories, History and Workflow
 
-Status: proposed by the architect, 2026-12-26. Not approved yet. Covers the
-"Next slice" in `agent-team-working.md`. Decisions cited as Q-numbers are in
-`software-factory-plan.md`.
+Status: approved by the user, 2026-12-26; all five decisions in "Decisions for
+the human" accepted as recommended and recorded as Q41-Q45 in
+`software-factory-plan.md`. Covers the "Next slice" in `agent-team-working.md`.
+Decisions cited as Q-numbers are in `software-factory-plan.md`. Build steps
+0-1 are done; `pnpm verify` passes with 42 tests.
 
 ## Goal
 
@@ -246,14 +248,14 @@ Each step is a separate change that passes `pnpm verify`, with failing tests
 written first (Q29). Limits come before the workflow, unlike in the working
 notes, because every run records its limits in an event that cannot be edited.
 
-### 0. Rename `critic` to `verifier` (Q38)
+### 0. Rename `critic` to `verifier` (Q38) — done, 2026-12-26
 
 Role catalog, tests and the two `UPDATE` lines above.
 
 - Given a database with a `critic` agent and job, when the Hub starts, then both
   belong to `verifier`.
 
-### 1. Limits file
+### 1. Limits file — done, 2026-12-26
 
 `config/policies/limits.yaml`, read whenever a run starts. Needs one new
 dependency, `yaml`, in `packages/hub`. The limits replace the `maxAttempts`

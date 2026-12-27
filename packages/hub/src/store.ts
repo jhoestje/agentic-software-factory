@@ -78,8 +78,8 @@ export class StoreError extends Error {
 export interface StoreOptions {
   /** How long an agent may stay silent before it is offline and its claim is released. */
   readonly leaseMs?: number;
-  /** Claims allowed per job before a lost claim makes it dead. */
-  readonly maxAttempts?: number;
+  /** Claims a job may lose before it is dead; from `crash_retries` in the limits file. */
+  readonly crashRetries?: number;
   readonly now?: () => number;
 }
 
@@ -89,9 +89,10 @@ export class HubStore {
   readonly #now: () => number;
   readonly #db: Database.Database;
 
-  constructor(path: string, { leaseMs = 30_000, maxAttempts = 3, now = Date.now }: StoreOptions = {}) {
+  constructor(path: string, { leaseMs = 30_000, crashRetries = 2, now = Date.now }: StoreOptions = {}) {
     this.leaseMs = leaseMs;
-    this.#maxAttempts = maxAttempts;
+    // A job may be claimed crash_retries + 1 times before a lost claim makes it dead.
+    this.#maxAttempts = crashRetries + 1;
     this.#now = now;
     this.#db = new Database(path);
     this.#db.pragma('journal_mode = WAL');
