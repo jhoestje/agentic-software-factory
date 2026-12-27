@@ -46,7 +46,7 @@ const fakeFetch = (path: string, init?: RequestInit): Promise<Response> => {
     jobs = [...jobs, queued];
     return Promise.resolve(Response.json(queued, { status: 201 }));
   }
-  const roles = ['critic', 'echo'].map((name) => ({ name, description: `The ${name}` }));
+  const roles = ['verifier', 'echo'].map((name) => ({ name, description: `The ${name}` }));
   return Promise.resolve(Response.json({ '/agents': agents, '/jobs': jobs, '/roles': roles }[path]));
 };
 
@@ -113,7 +113,7 @@ it('says when no agent is online for the chosen role', async () => {
   render(<App />);
   const role = await screen.findByLabelText('Role');
   expect(screen.queryByText(/the job will wait/)).toBeNull();
-  fireEvent.change(role, { target: { value: 'critic' } });
+  fireEvent.change(role, { target: { value: 'verifier' } });
   expect(screen.getByText(/the job will wait/)).toBeTruthy();
 });
 

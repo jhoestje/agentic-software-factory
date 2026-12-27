@@ -3,7 +3,11 @@ import type { AgentView, ClaimRef, EnqueueRequest, Job, JobState, RegisterReques
 import Database from 'better-sqlite3';
 import { roleCatalog } from './role-catalog.js';
 
-const migrations = [
+/**
+ * The database schema history. Append new entries; an entry that has been
+ * released is never edited, so older databases migrate forward through it.
+ */
+export const migrations = [
   `CREATE TABLE agents (
      id TEXT PRIMARY KEY,
      role TEXT NOT NULL,
@@ -31,6 +35,8 @@ const migrations = [
      updated_at INTEGER NOT NULL
    ) STRICT;
    CREATE INDEX queue_by_state_role ON queue (state, role_target, id);`,
+  `UPDATE agents SET role = 'verifier' WHERE role = 'critic';
+   UPDATE queue SET role_target = 'verifier' WHERE role_target = 'critic';`,
 ];
 
 interface AgentRow {

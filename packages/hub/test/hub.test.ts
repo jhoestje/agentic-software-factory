@@ -2,9 +2,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentView, ClaimResponse, HeartbeatResponse, Job, RegisterResponse } from '@factory/shared';
+import Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp, HubStore } from '@factory/hub';
+import { buildApp, HubStore, migrations } from '@factory/hub';
 
 const leaseMs = 1_000;
 let now: number;
@@ -101,10 +102,10 @@ describe('queue', () => {
   it('gives each job to one agent of the right role, oldest first', async () => {
     const one = await register('echo-1');
     const two = await register('echo-2');
-    const critic = await register('critic-1', 'critic');
+    const verifier = await register('verifier-1', 'verifier');
     const first = await enqueue('first');
     const second = await enqueue('second');
-    expect(await claim(critic, 'critic-1')).toBeNull();
+    expect(await claim(verifier, 'verifier-1')).toBeNull();
     expect(await claim(one, 'echo-1')).toMatchObject({ id: first.id, payload: 'first', claimedBy: 'echo-1' });
     expect(await claim(two, 'echo-2')).toMatchObject({ id: second.id });
     expect(await claim(one, 'echo-1')).toBeNull();
@@ -187,5 +188,32 @@ describe('queue', () => {
     open();
     expect((await report(claimed.id, sessionId, 1)).statusCode).toBe(200);
     expect(await claim(sessionId)).toMatchObject({ id: waiting.id });
+  });
+});
+
+describe('migrations', () => {
+  /** Builds a database left behind by an earlier Hub version: the first N migrations applied. */
+  const legacyDatabase = (versions: number, ...seed: string[]) => {
+    const path = join(directory, `legacy-${String(versions)}.sqlite`);
+    const legacy = new Database(path);
+    if (versions > 0) legacy.exec(migrations.slice(0, versions).join('\n'));
+    legacy.pragma(`user_version = ${String(versions)}`);
+    for (const statement of seed) legacy.exec(statement);
+    legacy.close();
+    return path;
+  };
+
+  it('moves critic agents and jobs to verifier when it starts on an older database', () => {
+    const path = legacyDatabase(
+      1,
+      `INSERT INTO agents (id, role, model, config_hash, session_id, registered_at, last_seen)
+       VALUES ('critic-1', 'critic', NULL, 'abc', NULL, 0, 0)`,
+      `INSERT INTO queue (story_id, role_target, type, payload, state, created_at, updated_at)
+       VALUES (NULL, 'critic', 'plan-review', '{}', 'pending', 0, 0)`,
+    );
+    const migrated = new HubStore(path);
+    expect(migrated.listAgents()).toMatchObject([{ id: 'critic-1', role: 'verifier' }]);
+    expect(migrated.listJobs()).toMatchObject([{ role: 'verifier' }]);
+    migrated.close();
   });
 });
