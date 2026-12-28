@@ -2,7 +2,7 @@ import type { IntakePull, IntakeStatus } from '@factory/shared';
 import { z } from 'zod';
 import { ConfigWatcher, loadConfig, messageOf } from './config-file.js';
 import type { LimitsSource } from './limits.js';
-import type { HubStore } from './store.js';
+import { StoreError, type HubStore } from './store.js';
 
 const projectUrl = /^https:\/\/github\.com\/(users|orgs)\/([\w-]+)\/projects\/(\d+)(?:[/?#].*)?$/;
 
@@ -101,13 +101,28 @@ export interface IntakeOptions {
   readonly store: HubStore;
   readonly limits: LimitsSource;
   readonly config: { readonly current: IntakeConfig };
-  /** A token that can read the project and its issues. */
+  /** A token that can read the project and its issues, and post issue comments. */
   readonly token: string;
   readonly apiUrl?: string;
+  /** The REST base; defaults to `https://api.github.com`. Comments are the only write. */
+  readonly restUrl?: string;
   readonly log?: (message: string) => void;
 }
 
-/** Pulls ready issues from a GitHub project and submits each one once as a story. Never writes to GitHub. */
+interface Comment {
+  body: string | null;
+  html_url: string;
+}
+
+/** Marks the question comment; the human answers with `#sf-a<sequence>` and the answer text after it. */
+const questionTag = (sequence: number) => `#sf-q${String(sequence)}`;
+const answerTag = (sequence: number) => `#sf-a${String(sequence)}`;
+
+/**
+ * Pulls ready issues from a GitHub project and submits each one once as a story.
+ * The only write to GitHub is issue comments: a story's open question is posted
+ * once, and replies tagged `#sf-a<sequence>` answer it.
+ */
 export class GitHubIntake {
   readonly #options: IntakeOptions;
   readonly #log: (message: string) => void;
@@ -171,8 +186,68 @@ export class GitHubIntake {
       result.error = messageOf(error);
       if (result.error !== this.#lastPull?.error) this.#log(`GitHub intake failed: ${result.error}`);
     }
+    await this.#syncQuestions();
     this.#lastPull = result;
     return result;
+  }
+
+  /** Posts each GitHub story's open question once, then feeds tagged reply comments back as answers. */
+  async #syncQuestions(): Promise<void> {
+    const { store } = this.#options;
+    for (const { storyId, question, repository, number } of store.askingStories()) {
+      try {
+        const tag = answerTag(question.sequence);
+        const path = `/repos/${repository}/issues/${String(number)}/comments`;
+        const posted = store
+          .getStory(storyId)
+          .events.some(
+            ({ type, payload }) =>
+              type === 'QuestionPosted' && (payload as { question?: number }).question === question.sequence,
+          );
+        if (!posted) {
+          const { html_url: url } = await this.#rest<Comment>('POST', path, {
+            body: [
+              `**${questionTag(question.sequence)}** The software factory needs your input at the ${question.stage} stage:`,
+              '',
+              question.text,
+              '',
+              `Reply to this issue with a comment starting \`${tag}\` followed by your answer.`,
+            ].join('\n'),
+          });
+          store.recordQuestionPosted(storyId, question.sequence, url);
+          this.#log(`Posted the question of story ${storyId} on ${repository}#${String(number)}: ${url}`);
+        }
+        for (const reply of await this.#rest<Comment[]>('GET', `${path}?per_page=100`)) {
+          const body = reply.body?.trimStart();
+          // The comment must start with the tag — the question comment mentions it mid-text.
+          if (!body?.startsWith(tag)) continue;
+          const answer = body.slice(tag.length).trim();
+          if (!answer) continue;
+          try {
+            store.answerStory(storyId, { sequence: question.sequence, answer });
+            this.#log(`Answered the question of story ${storyId} from ${reply.html_url}: ${answer.slice(0, 60)}`);
+          } catch (error) {
+            if (!(error instanceof StoreError && error.statusCode === 409)) throw error;
+          }
+          break;
+        }
+      } catch (error) {
+        this.#log(`Could not sync the question of story ${storyId}: ${messageOf(error)}`);
+      }
+    }
+  }
+
+  async #rest<T>(method: string, path: string, body?: object): Promise<T> {
+    const { restUrl = 'https://api.github.com', token } = this.#options;
+    const response = await fetch(restUrl + path, {
+      method,
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'user-agent': 'software-factory-hub' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.any([AbortSignal.timeout(30_000), this.#ended.signal]),
+    });
+    if (response.status === 401) throw new Error('GitHub refused the token (401); it may be wrong or expired');
+    if (!response.ok) throw new Error(`GitHub answered with status ${String(response.status)}`);
+    return (await response.json()) as T;
   }
 
   async #readProject({ project, column_field }: IntakeConfig): Promise<Item[]> {

@@ -25,6 +25,15 @@ it('sends the messages and schema, and parses the JSON content', async () => {
   });
 });
 
+it('sends think:false for tool loops that need pure JSON replies', async () => {
+  const noThink = new OllamaModelProvider('http://ollama.test', false);
+  const fetch = vi.fn().mockResolvedValue(ollamaReply('{"a":1}'));
+  vi.stubGlobal('fetch', fetch);
+  await noThink.structured('m', [], {});
+  const [, init] = fetch.mock.calls[0] as [URL, RequestInit];
+  expect(JSON.parse(init.body as string)).toMatchObject({ think: false });
+});
+
 it('fails when Ollama cannot be reached', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
   await expect(provider.structured('m', [], {})).rejects.toBeInstanceOf(ModelError);

@@ -102,6 +102,8 @@ export const eventPayloads = {
   ModelJobContext: z.strictObject({ jobId, stage: workStage, attempt, ...modelContext.shape }),
   JobFinished: z.strictObject({ jobId, stage: workStage, attempt, outcome: jobOutcome }),
   HumanAsked: z.strictObject({ reason: askReason, text: z.string(), stage: workStage }),
+  /** The question was posted as a comment on the story's GitHub issue. `question` is the HumanAsked sequence. */
+  QuestionPosted: z.strictObject({ question: z.number().int().positive(), url: z.string() }),
   HumanAnswered: z.strictObject({ sequence: z.number().int().positive(), answer: z.string() }),
   RunFinished: z.strictObject({ stage }),
 };
@@ -132,6 +134,7 @@ export function apply(state: StoryState, { type, sequence, payload }: StoryEvent
       return { ...state, worktree: eventPayloads.WorkspaceReady.parse(payload).path };
     case 'JobClaimed':
     case 'ModelJobContext':
+    case 'QuestionPosted':
     case 'RunFinished':
       return state;
     case 'JobReleased':

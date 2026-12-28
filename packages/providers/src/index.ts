@@ -22,7 +22,15 @@ const response = z.object({
 
 /** Talks to an Ollama server over its HTTP API (default http://127.0.0.1:11434). */
 export class OllamaModelProvider implements ModelProvider {
-  constructor(readonly baseUrl = 'http://127.0.0.1:11434') {}
+  /**
+   * `think`: pass `false` for tool loops that need every reply to be pure
+   * JSON. Thinking models (gpt-oss, qwen3) otherwise put their whole answer
+   * in `thinking` and return empty `content`.
+   */
+  constructor(
+    readonly baseUrl = 'http://127.0.0.1:11434',
+    private readonly think?: boolean,
+  ) {}
 
   async structured(model: string, messages: ChatMessage[], schema: object, signal?: AbortSignal): Promise<unknown> {
     let reply: Response;
@@ -30,7 +38,7 @@ export class OllamaModelProvider implements ModelProvider {
       reply = await fetch(new URL('/api/chat', this.baseUrl), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model, messages, stream: false, format: schema }),
+        body: JSON.stringify({ model, messages, stream: false, format: schema, ...(this.think === false && { think: false }) }),
         signal: signal ?? AbortSignal.timeout(300_000),
       });
     } catch (error) {

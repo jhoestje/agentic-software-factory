@@ -10,6 +10,7 @@ import {
   type ReportRequest,
   type StoryAnswerRequest,
   type StoryDetail,
+  type StoryQuestion,
   type StorySource,
   type StorySubmitRequest,
   type StoryView,
@@ -377,6 +378,31 @@ export class HubStore {
 
   listStories(): StoryView[] {
     return this.#stories.list();
+  }
+
+  /** Stories from GitHub issues with an open question, for posting and collecting comments. */
+  askingStories(): { storyId: string; question: StoryQuestion; repository: string; number: number }[] {
+    const asking: { storyId: string; question: StoryQuestion; repository: string; number: number }[] = [];
+    for (const story of this.#stories.list()) {
+      const { source } = story;
+      if (!story.needsHuman || source?.type !== 'github-issue' || !source.number) continue;
+      const question = this.#stories.latestRun(story.id)?.state.question;
+      if (question) asking.push({ storyId: story.id, question, repository: source.repository, number: source.number });
+    }
+    return asking;
+  }
+
+  /** Records that a story's open question was posted to GitHub. Nothing happens when the question moved on. */
+  recordQuestionPosted(storyId: string, question: number, url: string): void {
+    this.#transaction(() => {
+      const run = this.#stories.latestRun(storyId);
+      if (!run) throw new StoreError(404, `Story ${storyId} does not exist`);
+      if (run.state.question?.sequence !== question) return;
+      const already = this.#stories
+        .get(storyId)
+        ?.events.some(({ type, payload }) => type === 'QuestionPosted' && (payload as EventPayload<'QuestionPosted'>).question === question);
+      if (!already) this.#record(run.id, 'QuestionPosted', 'hub', { question, url });
+    });
   }
 
   getStory(id: string): StoryDetail {

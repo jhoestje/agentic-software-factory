@@ -48,6 +48,8 @@ const item = (content: object | null, changes: object = {}) => ({
 let pages: object[][];
 let reply: { status: number; body: object } | undefined;
 let requests: (GraphRequest & { authorization: string | undefined })[];
+let comments: { body: string; html_url: string }[];
+let posted: { body: string }[];
 let github: Server;
 let directory: string;
 let store: HubStore;
@@ -64,6 +66,7 @@ const createIntake = () =>
     config: settings,
     token: 'secret-token',
     apiUrl: `http://127.0.0.1:${String((github.address() as AddressInfo).port)}`,
+    restUrl: `http://127.0.0.1:${String((github.address() as AddressInfo).port)}`,
     log: (message) => logged.push(message),
   });
 
@@ -71,6 +74,8 @@ beforeEach(async () => {
   pages = [[]];
   reply = undefined;
   requests = [];
+  comments = [];
+  posted = [];
   logged = [];
   settings = { current: config };
   directory = mkdtempSync(join(tmpdir(), 'intake-'));
@@ -79,6 +84,18 @@ beforeEach(async () => {
     let text = '';
     request.on('data', (chunk: Buffer) => (text += chunk.toString()));
     request.on('end', () => {
+      if (request.url?.startsWith('/repos/')) {
+        const json = { 'content-type': 'application/json' };
+        if (request.method === 'POST') {
+          const { body } = JSON.parse(text) as { body: string };
+          posted.push({ body });
+          comments.push({ body, html_url: `https://github.com/chef/tasks/issues/7#issuecomment-${String(comments.length)}` });
+          response.writeHead(201, json).end(JSON.stringify(comments.at(-1)));
+        } else {
+          response.writeHead(200, json).end(JSON.stringify(comments));
+        }
+        return;
+      }
       const body = JSON.parse(text) as GraphRequest;
       requests.push({ ...body, authorization: request.headers.authorization });
       const index = Number(body.variables.after ?? 0);
@@ -192,6 +209,64 @@ describe('pulling stories', () => {
     const [first, second] = await Promise.all([intake.pull(), intake.pull()]);
     expect(second).toBe(first);
     expect(requests).toHaveLength(1);
+  });
+});
+
+describe('questions on the issue', () => {
+  it('posts an open question once and feeds a tagged reply back as the answer', async () => {
+    pages = [[item(issue(7))]];
+    const intake = createIntake();
+    const { imported } = await intake.pull();
+    const storyId = imported[0] ?? '';
+    const sessionId = store.register({ id: 'chief', role: 'chief-of-staff', configHash: 'abc' });
+    store.report(store.claim('chief', sessionId)?.id ?? 0, {
+      sessionId,
+      attempt: 1,
+      outcome: { state: 'done', result: { outcome: 'question', question: 'Which file is the homepage?' } },
+    });
+    const sequence = store.getStory(storyId).events.find(({ type }) => type === 'HumanAsked')?.sequence ?? 0;
+
+    pages = [[]];
+    await intake.pull();
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.body).toContain(`#sf-q${String(sequence)}`);
+    expect(posted[0]?.body).toContain('Which file is the homepage?');
+    expect(store.getStory(storyId).events).toContainEqual(
+      expect.objectContaining({ type: 'QuestionPosted', payload: { question: sequence, url: expect.any(String) as string } }),
+    );
+
+    await intake.pull();
+    expect(posted).toHaveLength(1);
+
+    comments.push({ body: `#sf-a${String(sequence)} it is src/pages/index.tsx`, html_url: 'https://github.com/chef/tasks/issues/7#issuecomment-9' });
+    await intake.pull();
+    expect(store.getStory(storyId).events).toContainEqual(
+      expect.objectContaining({ type: 'HumanAnswered', payload: { sequence, answer: 'it is src/pages/index.tsx' } }),
+    );
+    expect(store.listJobs('pending')).toMatchObject([{ type: 'triage' }]);
+  });
+
+  it('ignores comments without the tag or with an empty answer', async () => {
+    pages = [[item(issue(7))]];
+    const intake = createIntake();
+    const { imported } = await intake.pull();
+    const storyId = imported[0] ?? '';
+    const sessionId = store.register({ id: 'chief', role: 'chief-of-staff', configHash: 'abc' });
+    store.report(store.claim('chief', sessionId)?.id ?? 0, {
+      sessionId,
+      attempt: 1,
+      outcome: { state: 'done', result: { outcome: 'question', question: 'q?' } },
+    });
+    const sequence = store.getStory(storyId).events.find(({ type }) => type === 'HumanAsked')?.sequence ?? 0;
+
+    comments = [
+      { body: 'no tag here', html_url: 'u1' },
+      { body: `#sf-a${String(sequence)}`, html_url: 'u2' },
+      { body: `#sf-a${String(sequence + 100)} wrong sequence`, html_url: 'u3' },
+    ];
+    pages = [[]];
+    await intake.pull();
+    expect(store.getStory(storyId).story.needsHuman).toBe(true);
   });
 });
 

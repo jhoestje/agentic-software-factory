@@ -39,7 +39,8 @@ export function roleHandler(role: string, options: RoleOptions = {}): RoleHandle
       if (!options.hubUrl) throw new Error('A developer agent needs "hubUrl" in its config file');
       return developerRole(
         loadHarness(options.harness ?? `agents/${role}`),
-        new OllamaModelProvider(options.modelUrl),
+        // The tool loop needs every reply to be one JSON call; thinking returns empty content.
+        new OllamaModelProvider(options.modelUrl, false),
         options.model,
         options.projects ?? 'config/projects',
       );

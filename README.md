@@ -106,9 +106,15 @@ repository yet.
 4. Restart the Hub. Use real issues on the board, because drafts have no
    repository.
 
-Each issue is imported once. Later edits on GitHub are not picked up, and the Hub
-never writes to GitHub. `GET /intake` shows the latest pull, including ready items
-that were skipped and why.
+Each issue is imported once. Later edits on GitHub are not picked up. `GET /intake`
+shows the latest pull, including ready items that were skipped and why.
+
+The only thing the Hub writes to GitHub is issue comments. When a story needs a
+human, the question is posted on its issue tagged `#sf-q<sequence>`; a reply
+comment starting `#sf-a<sequence>` feeds the answer back into the pipeline on the
+next pull. Comments without the tag are ignored, so normal discussion is never
+read as an answer. The posted comment link is kept in the story's history
+(`QuestionPosted`).
 
 | Package | Contents |
 |---------|----------|
@@ -219,8 +225,11 @@ The developer takes an approved plan and works inside a **worktree the Hub
 creates** for the job — a detached checkout of the story's repository. It
 moves one tool call at a time: `read`, `write`, `run`, `question` and
 `finish`. What it may do comes from `config/projects/<owner>--<repo>.yaml`:
-an allow-list of commands, a list of protected paths and a `verify` command
-that must pass before `finish` commits the work. The commit is pinned under
+an allow-list of commands, a list of protected paths, a `verify` command
+that must pass before `finish` commits the work, and `turns` — how many tool
+calls a job may make before it is given up as stuck (default 60; the loop
+ends early on `finish` or `question`, so it is a thrash guard, not a
+budget). The commit is pinned under
 `refs/factory/` so the verifier can check it later.
 
 ```sh
