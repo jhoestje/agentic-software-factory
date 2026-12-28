@@ -1,0 +1,135 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { developerRole, loadHarness, type JobTools } from '@factory/agent-runtime';
+import type { ChatMessage, ModelProvider } from '@factory/model-provider';
+import type { Job, ModelContext } from '@factory/shared';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+
+const harnessDir = fileURLToPath(new URL('../../../agents/developer', import.meta.url));
+
+let worktree: string;
+const git = (...args: string[]) => execFileSync('git', ['-C', worktree, ...args], { encoding: 'utf8' }).trim();
+
+beforeEach(() => {
+  worktree = mkdtempSync(join(tmpdir(), 'worktree-'));
+  git('init', '-b', 'main');
+  writeFileSync(join(worktree, 'check.js'), "process.exit(require('fs').existsSync('src/feature.ts') ? 0 : 1)\n");
+  git('add', '-A');
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-m', 'init');
+});
+
+afterEach(() => {
+  rmSync(worktree, { recursive: true, force: true });
+});
+
+const job = (): Job => ({
+  id: 5,
+  storyId: 'story-1',
+  role: 'developer',
+  type: 'development',
+  payload: {
+    title: 'Add a feature',
+    acceptanceCriteria: ['src/feature.ts exists'],
+    plan: '1. Write src/feature.ts',
+    source: { repository: 'chef/tasks' },
+    project: {
+      verify: 'node check.js',
+      commands: ['node check.js', 'git status'],
+      protected: ['protected/**', 'package.json'],
+      rules: [],
+    },
+  },
+  state: 'claimed',
+  attempt: 1,
+  claimedBy: 'dev-local',
+  leaseExpiresAt: null,
+  result: null,
+  error: null,
+  createdAt: 0,
+  updatedAt: 0,
+});
+
+interface Fake extends ModelProvider {
+  calls: ChatMessage[][];
+}
+
+const fake = (...replies: unknown[]): Fake => {
+  const calls: ChatMessage[][] = [];
+  return {
+    calls,
+    structured: (_model, messages) => {
+      calls.push(messages.map((message) => ({ ...message })));
+      return Promise.resolve(replies.shift());
+    },
+  };
+};
+
+const tools = (): JobTools & { contexts: ModelContext[]; pinned: string[] } => {
+  const contexts: ModelContext[] = [];
+  const pinned: string[] = [];
+  return {
+    contexts,
+    pinned,
+    reportContext: (context) => {
+      contexts.push(context);
+      return Promise.resolve();
+    },
+    workspace: () => Promise.resolve({ path: worktree, repository: 'chef/tasks', sha: 'base' }),
+    pinCommit: (sha) => {
+      pinned.push(sha);
+      return Promise.resolve();
+    },
+  };
+};
+
+const run = (provider: Fake, reporter: JobTools) =>
+  developerRole(loadHarness(harnessDir), provider, 'test-model', 'no-projects')(
+    job(),
+    new AbortController().signal,
+    reporter,
+  );
+
+it('loops read/write/run, gates finish on verify, and pins the commit', async () => {
+  const provider = fake(
+    { action: 'finish', summary: 'too early' },
+    { action: 'read', path: 'check.js' },
+    { action: 'write', path: 'src/feature.ts', content: 'export const f = 1;\n' },
+    { action: 'finish', summary: 'added the feature' },
+  );
+  const reporter = tools();
+  const result = await run(provider, reporter);
+  expect(result).toMatchObject({ outcome: 'ready', summary: 'added the feature' });
+  const commit = (result as { commit: string }).commit;
+  expect(commit).toBe(git('rev-parse', 'HEAD'));
+  expect(reporter.pinned).toEqual([commit]);
+  expect(git('log', '-1', '--format=%s')).toContain('added the feature');
+  // The first finish was refused by the failing verify, and the refusal went back to the model.
+  const secondCall = provider.calls[1];
+  if (!secondCall) throw new Error('no second call');
+  expect(secondCall.at(-1)?.content).toContain('Verify failed');
+  expect(reporter.contexts.length).toBeGreaterThanOrEqual(4);
+});
+
+it('refuses protected paths, escapes and unlisted commands', async () => {
+  const provider = fake(
+    { action: 'write', path: 'package.json', content: '{}' },
+    { action: 'write', path: '../outside.ts', content: 'x' },
+    { action: 'run', command: 'rm -rf /' },
+    { action: 'question', question: 'Is the command list right?' },
+  );
+  const result = await run(provider, tools());
+  expect(result).toEqual({ outcome: 'question', question: 'Is the command list right?' });
+  const feedback = provider.calls.map((call) => call.at(-1)?.content ?? '').join('\n');
+  expect(feedback).toContain('protected');
+  expect(feedback).toContain('leaves the worktree');
+  expect(feedback).toContain('Not allowed');
+});
+
+it('sends a correction when the reply is not a tool call', async () => {
+  const provider = fake({ nonsense: true }, { action: 'question', question: 'q' });
+  await run(provider, tools());
+  expect(provider.calls[1]?.at(-1)?.content).toContain('Not a tool call');
+});

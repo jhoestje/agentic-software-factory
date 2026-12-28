@@ -10,13 +10,14 @@ const agentConfig = z.strictObject({
   hubUrl: z.url(),
   modelUrl: z.url().optional(),
   harness: z.string().optional(),
+  projects: z.string().optional(),
 });
 
 const configPath = process.argv[2];
 if (!configPath) throw new Error('Usage: pnpm agent <config file>');
 const source = readFileSync(configPath, 'utf8');
-const { hubUrl, modelUrl, harness, ...identity } = agentConfig.parse(JSON.parse(source));
-const handler = roleHandler(identity.role, { model: identity.model, modelUrl, harness, hubUrl });
+const { hubUrl, modelUrl, harness, projects, ...identity } = agentConfig.parse(JSON.parse(source));
+const handler = roleHandler(identity.role, { model: identity.model, modelUrl, harness, hubUrl, projects });
 
 const stop = new AbortController();
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

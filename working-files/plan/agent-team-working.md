@@ -76,8 +76,18 @@ snapshots over `GET /repos/:owner/:name/context` (tree + priority-ordered
 files, 150 KB cap). The token reaches git only through env
 (`GIT_CONFIG_KEY/VALUE`), never argv — git's credential helper is disabled to
 prevent prompt hangs; a bare clone needs an explicit fetch refspec to advance.
-Verified live against the user's private repo. Next action: the developer
-(worktree + commands per Q23/Q32), or step 4 (replay).
+Verified live against the user's private repo.
+
+The developer followed the same day: `agents/developer/` harness plus
+`packages/agent-runtime/src/developer.ts`, a read/write/run/question/finish
+tool loop. The Hub creates a detached worktree per development job
+(`RepoStore.workspace`, `POST /jobs/:id/workspace`) and pins the produced
+commit under `refs/factory/jobs/<id>` (`RepoStore.pin`) so a fetch prune
+can't drop it; the commit rides the story state into the verification job's
+payload. `config/projects/<owner>--<repo>.yaml` sets the allowed commands,
+protected paths and the mandatory verify gate before `finish`. Commands run
+in the agent process for now — the container (Q32) is still ahead. Next
+action: step 4 (replay) or the PR/merge step (Q21).
 `chief-of-staff-prompt-draft.md` needs user review.
 
 Agreed 2026-12-24: human merges for now, as a replaceable step (plan Q21). The

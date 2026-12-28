@@ -1,0 +1,6 @@
+{
+  "id": "dev-local",
+  "role": "developer",
+  "hubUrl": "http://127.0.0.1:4100",
+  "model": "gpt-oss:20b"
+}

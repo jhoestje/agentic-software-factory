@@ -19,13 +19,19 @@
 - `packages/agent-runtime`: `src/agent.ts` is the register/claim/report loop,
   `src/roles.ts` maps a role to the code that does its work. `src/harness.ts`
   loads a role's `agents/<role>` folder and `src/model-role.ts` runs it through
-  a `ModelProvider`.
+  a `ModelProvider`. `src/developer.ts` is the developer's tool loop
+  (read/write/run/question/finish) inside a Hub-made worktree;
+  `src/projects.ts` loads `config/projects/<owner>--<repo>.yaml`, which sets
+  the allowed commands, protected paths and the verify gate.
 - `packages/providers`: the `ModelProvider` interface and its Ollama
   implementation. Providers turn messages into JSON that matches a schema.
 - `packages/hub/src/repos.ts` keeps a bare clone per allowed repository and
-  serves snapshots over `GET /repos/:owner/:name/context`. The token reaches
-  git only as a per-call `http.extraHeader`; it never lands in a config, a
-  remote URL, a log or an agent.
+  serves snapshots over `GET /repos/:owner/:name/context`. For a development
+  job it also creates a detached worktree (`POST /jobs/:id/workspace`) and
+  pins the job's commit under `refs/factory/`
+  (`POST /jobs/:id/workspace/commit`) so the verifier can check it later.
+  The token reaches git only as a per-call `http.extraHeader`; it never lands
+  in a config, a remote URL, a log or an agent.
 - `agents/<role>`: versioned harness folders (`harness.yaml`, `instructions.md`,
   `skills/`, `checks/`). Access declared in a harness is a promise, not an
   enforcement; the runtime and Hub enforce what a job can do.

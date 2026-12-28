@@ -1,0 +1,11 @@
+# Copy to <owner>--<repo>.yaml so a development job on that repository works.
+# verify must pass before the developer may finish; commands is the full
+# allow-list of what it may run in its worktree (verify is always allowed).
+verify: pnpm verify
+commands:
+  - pnpm install --frozen-lockfile
+  - pnpm verify
+protected:
+  - .github/**
+  - AGENTS.md
+rules: []

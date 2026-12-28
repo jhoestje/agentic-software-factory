@@ -6,16 +6,19 @@ to a pull request that a human reviews and merges.
 A central **Hub** queues the work. Each **agent** has one role, such as
 architect or developer, and takes jobs for that role from the Hub.
 
-> **Status: early development.** The job queue, the story workflow, the agent loop
-> and a basic web UI work. No AI model is connected yet: the only working agent is `echo`, which
-> returns whatever it is sent.
+> **Status: early development.** The job queue, the story workflow, the agent
+> loop and a basic web UI work. All five roles run on a local model through
+> Ollama: `echo` still proves the plumbing, the other four carry a story from
+> triage to a verified commit.
 
 | Works today | Planned |
 |-------------|---------|
 | Job queue that survives restarts | Stories in the web UI; for now they are only in the API |
-| Stories that move from stage to stage, ask the human and keep a full history | Chief of staff, architect, developer and verifier agents |
-| Stories pulled from a GitHub project | Local models through Ollama, with cloud models as an option |
-| Agent registration, heartbeats and crash recovery, web UI for agents and jobs | Isolated worktrees and containers, then pull requests |
+| Stories that move from stage to stage, ask the human and keep a full history | Pull requests for the finished change |
+| Stories pulled from a GitHub project | Containers around the commands a developer runs |
+| Local models through Ollama in chief of staff, architect, developer and verifier agents | Cloud model providers |
+| Development in a Hub-made worktree, with allowed commands and a verify gate | Repositories served to agents beyond the intake list |
+| Agent registration, heartbeats and crash recovery, web UI for agents and jobs | |
 
 ## Quick start
 
@@ -208,11 +211,31 @@ Its harness is [`agents/verifier/`](agents/verifier). The workflow also
 refuses a `pass` that lacks a passed check for every criterion, so a
 rubber-stamp cannot get through even if a model tries one.
 
+### The developer
+
+The developer takes an approved plan and works inside a **worktree the Hub
+creates** for the job — a detached checkout of the story's repository. It
+moves one tool call at a time: `read`, `write`, `run`, `question` and
+`finish`. What it may do comes from `config/projects/<owner>--<repo>.yaml`:
+an allow-list of commands, a list of protected paths and a `verify` command
+that must pass before `finish` commits the work. The commit is pinned under
+`refs/factory/` so the verifier can check it later.
+
+```sh
+pnpm agent config/agents/developer-local.json
+```
+
+Its harness is [`agents/developer/`](agents/developer); the tool loop is
+[`developer.ts`](packages/agent-runtime/src/developer.ts). Copy
+[`config/projects/example.yaml`](config/projects/example.yaml) to set up
+another repository. The commands still run in the agent's own process — a
+container around them is planned (Q32).
+
 ### Make a role work
 
-The Hub lists the planned roles in
-[`role-catalog.ts`](packages/hub/src/role-catalog.ts). `echo`,
-`chief-of-staff`, `architect` and `verifier` have code behind them. To add another, give it an entry in
+The Hub lists the roles in
+[`role-catalog.ts`](packages/hub/src/role-catalog.ts) and all of them have
+code behind them. To add another, give it an entry in
 [`roles.ts`](packages/agent-runtime/src/roles.ts) — for a model-backed role,
 add its harness under `agents/<role>` and reuse `modelRole` — plus an agent
 file in `config/agents/`. A handler receives a job and returns a JSON result;
@@ -233,6 +256,8 @@ it must stop when its abort signal fires.
 | GET | `/jobs`, `/jobs?state=pending`, `/jobs/:id` | Inspect the queue |
 | POST | `/jobs` | Queue a job |
 | POST | `/jobs/:id/context` | Record what a job sent a model and its reply |
+| POST | `/jobs/:id/workspace` | Create the job's worktree (development jobs only) |
+| POST | `/jobs/:id/workspace/commit` | Pin the commit a development job produced |
 | GET | `/repos/:owner/:name/context` | Read-only snapshot of an allowed repository: file list and contents |
 | POST | `/jobs/:id/report` | Record `done` or `failed` |
 | GET | `/stories` | Stories, their stage and whether they need the human |

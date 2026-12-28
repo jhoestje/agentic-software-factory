@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import type { RepoContext } from '@factory/shared';
+import type { RepoContext, WorkspaceView } from '@factory/shared';
 import { StoreError } from './store.js';
 
 const exec = promisify(execFile);
@@ -43,11 +43,7 @@ export class RepoStore {
 
   /** Fetches the repository's default branch and returns its tree plus the contents of the useful files. */
   async context(name: string): Promise<RepoContext> {
-    if (!repoName.test(name)) throw new StoreError(400, 'Use owner/name');
-    if (!this.#options.allowed().some((known) => known.toLowerCase() === name.toLowerCase()))
-      throw new StoreError(404, `Repository ${name} is not in the list`);
-    const dir = join(this.#options.dir, ...name.split('/').map((part, i) => (i === 1 ? `${part}.git` : part)));
-    await this.#sync(name, dir);
+    const dir = await this.#cloneOf(name);
     const branch = (await this.#git(dir, 'symbolic-ref', '--short', 'HEAD')).trim();
     const sha = (await this.#git(dir, 'rev-parse', 'HEAD')).trim();
     const tree = (await this.#git(dir, 'ls-tree', '-r', '--name-only', sha))
@@ -73,6 +69,32 @@ export class RepoStore {
       total += cut.length;
     }
     return { repository: name, sha, branch, tree, files, truncated };
+  }
+
+  /** Checks out the current head of the repository into a fresh worktree for a job. Detached: work happens on commits, not branches. */
+  async workspace(jobId: number, name: string): Promise<WorkspaceView> {
+    const dir = await this.#cloneOf(name);
+    const sha = (await this.#git(dir, 'rev-parse', 'HEAD')).trim();
+    const path = join(this.#options.dir, 'worktrees', `job-${String(jobId)}`);
+    if (!existsSync(path)) await this.#git(dir, 'worktree', 'add', '--detach', path, sha);
+    return { path, repository: name, sha };
+  }
+
+  /** Keeps a commit a job produced reachable. Under refs/factory so a fetch prune can never remove it. */
+  async pin(jobId: number, name: string, sha: string): Promise<void> {
+    const dir = await this.#cloneOf(name);
+    const kind = await this.#git(dir, 'cat-file', '-t', sha).catch(() => '');
+    if (kind.trim() !== 'commit') throw new StoreError(400, `${sha} is not a commit of ${name}`);
+    await this.#git(dir, 'update-ref', `refs/factory/jobs/${String(jobId)}`, sha);
+  }
+
+  async #cloneOf(name: string): Promise<string> {
+    if (!repoName.test(name)) throw new StoreError(400, 'Use owner/name');
+    if (!this.#options.allowed().some((known) => known.toLowerCase() === name.toLowerCase()))
+      throw new StoreError(404, `Repository ${name} is not in the list`);
+    const dir = join(this.#options.dir, ...name.split('/').map((part, i) => (i === 1 ? `${part}.git` : part)));
+    await this.#sync(name, dir);
+    return dir;
   }
 
   /** Clones once, then fetches on every call so the snapshot is current. */

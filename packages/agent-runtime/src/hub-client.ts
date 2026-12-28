@@ -11,6 +11,8 @@ import {
   type RepoContext,
   repoContext,
   registerResponse,
+  type WorkspaceView,
+  workspaceView,
 } from '@factory/shared';
 
 /** The Hub answered and refused the request. */
@@ -47,6 +49,14 @@ export class HubClient {
 
   async repoContext(ownerName: string): Promise<RepoContext> {
     return repoContext.parse(await this.#get(`/repos/${ownerName}/context`, 130_000));
+  }
+
+  async createWorkspace(sessionId: string, { jobId, attempt }: ClaimRef): Promise<WorkspaceView> {
+    return workspaceView.parse(await this.#post(`/jobs/${String(jobId)}/workspace`, { sessionId, attempt }));
+  }
+
+  async pinCommit(sessionId: string, { jobId, attempt }: ClaimRef, sha: string): Promise<void> {
+    await this.#post(`/jobs/${String(jobId)}/workspace/commit`, { sessionId, attempt, sha });
   }
 
   async postContext(sessionId: string, { jobId, attempt }: ClaimRef, context: ModelContext): Promise<void> {

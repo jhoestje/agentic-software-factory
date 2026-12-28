@@ -130,7 +130,7 @@ export const stageResults = {
     questionResult,
   ]),
   development: z.discriminatedUnion('outcome', [
-    z.strictObject({ outcome: z.literal('ready'), summary: nonBlank }),
+    z.strictObject({ outcome: z.literal('ready'), summary: nonBlank, commit: z.string().min(40) }),
     questionResult,
   ]),
   verification: z.discriminatedUnion('outcome', [

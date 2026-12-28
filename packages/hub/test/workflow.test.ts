@@ -31,7 +31,7 @@ const good: Record<WorkStage, Job['payload']> = {
   triage: { outcome: 'ready', acceptanceCriteria: ['one'], reasons: [], inferred: [] },
   planning: { outcome: 'ready', plan: 'the plan' },
   'plan-review': { outcome: 'approve', reasons: [] },
-  development: { outcome: 'ready', summary: 'done' },
+  development: { outcome: 'ready', summary: 'done', commit: 'a'.repeat(40) },
   verification: { outcome: 'pass', findings: [], checks: [check(1), check(2)] },
 };
 const rework = { outcome: 'rework', reasons: ['too vague'] };
@@ -150,6 +150,7 @@ describe('job payloads', () => {
     plan: 'P',
     lastReview: ['vague'],
     findings: ['crashes'],
+    commit: 'b'.repeat(40),
   });
   const base = { title: 'T', description: 'D', answers: [] };
   const criteria = ['one', 'two'];
@@ -159,7 +160,7 @@ describe('job payloads', () => {
     ['planning', { ...base, criteria, lastReview: ['vague'] }],
     ['plan-review', { ...base, criteria, plan: 'P' }],
     ['development', { ...base, criteria, plan: 'P', findings: ['crashes'] }],
-    ['verification', { ...base, criteria, plan: 'P' }],
+    ['verification', { ...base, criteria, plan: 'P', commit: 'b'.repeat(40) }],
   ] as const)('gives %s only what it needs', (stage, payload) => {
     expect(jobPayload(state, stage)).toEqual(payload);
   });

@@ -110,6 +110,19 @@ export const repoContext = z.object({
 });
 export type RepoContext = z.infer<typeof repoContext>;
 
+export const workspaceRequest = z.strictObject({
+  sessionId: z.string().min(1),
+  attempt: z.number().int().positive(),
+});
+export type WorkspaceRequest = z.infer<typeof workspaceRequest>;
+
+/** A worktree the Hub created for a development job, at a commit. */
+export const workspaceView = z.object({ path: z.string(), repository: z.string(), sha: z.string() });
+export type WorkspaceView = z.infer<typeof workspaceView>;
+
+export const workspaceCommitRequest = z.strictObject({ ...workspaceRequest.shape, sha: z.string().min(1) });
+export type WorkspaceCommitRequest = z.infer<typeof workspaceCommitRequest>;
+
 export const jobContextRequest = z.strictObject({
   sessionId: z.string().min(1),
   attempt: z.number().int().positive(),

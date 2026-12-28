@@ -307,6 +307,14 @@ export class HubStore {
     });
   }
 
+  /** The job a session currently owns, or throws when the claim is not valid any more. */
+  ownedJob(jobId: number, sessionId: string, attempt: number): Job {
+    const row = this.#jobRow(jobId);
+    if (row.claim_session !== sessionId || row.attempt !== attempt || row.state !== 'claimed')
+      throw new StoreError(409, 'The agent no longer owns this job');
+    return toJob(row);
+  }
+
   getJob(id: number): Job {
     return toJob(this.#jobRow(id));
   }

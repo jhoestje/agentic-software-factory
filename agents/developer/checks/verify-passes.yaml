@@ -1,0 +1,5 @@
+# What the runtime checks before a development result is accepted (Q23 gate:
+# verify must pass before finish commits, and the produced commit is pinned
+# under refs/factory/ so the verifier can check it later).
+kind: verify-gate
+description: A ready result is only produced after the project's verify command passed; the result carries the commit sha.

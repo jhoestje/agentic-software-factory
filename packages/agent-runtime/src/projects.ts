@@ -1,0 +1,36 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parse } from 'yaml';
+import { z } from 'zod';
+
+/** What the factory knows about a target repository (agent-harness layout: per-project file, agent cannot edit it). */
+export const projectConfig = z.strictObject({
+  /** Must pass before a development job may finish (Q23). */
+  verify: z.string().min(1),
+  /** The commands a development job may run. */
+  commands: z.array(z.string().min(1)).min(1),
+  /** Paths the developer may not change. */
+  protected: z.array(z.string()).default([]),
+  /** Conventions the model should follow, shown in its prompt. */
+  rules: z.array(z.string()).default([]),
+});
+export type ProjectConfig = z.infer<typeof projectConfig>;
+
+/** Reads `dir/<owner>--<name>.yaml` for the story's repository. */
+export function loadProject(dir: string, repository: string): ProjectConfig {
+  const path = join(dir, `${repository.replace('/', '--')}.yaml`);
+  const parsed = projectConfig.safeParse(parse(readFileSync(path, 'utf8')));
+  if (!parsed.success) throw new Error(`Project file ${path} is unusable: ${z.prettifyError(parsed.error)}`);
+  return parsed.data;
+}
+
+const escape = /[.+^${}()|[\]\\]/g;
+
+/** Matches a config glob: `*` within a path segment, `**` across segments. */
+export function globToRegExp(glob: string): RegExp {
+  const source = glob
+    .split('**')
+    .map((part) => part.replace(escape, '\\$&').replace(/\*/g, '[^/]*'))
+    .join('.*');
+  return new RegExp(`^${source}$`);
+}

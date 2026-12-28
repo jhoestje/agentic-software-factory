@@ -1,11 +1,15 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { ClaimRef, Job, JobOutcome, ModelContext, RegisterRequest, RegisterResponse } from '@factory/shared';
+import type { ClaimRef, Job, JobOutcome, ModelContext, RegisterRequest, RegisterResponse, WorkspaceView } from '@factory/shared';
 import { HubClient, HubRefusedError, HubUnavailableError } from './hub-client.js';
 
 /** What a role may do besides producing a job's result. */
 export interface JobTools {
   /** Records what the job sent to a model and its reply, in the story's events. Best effort: a recording failure is logged, not fatal. */
   readonly reportContext: (context: ModelContext) => Promise<void>;
+  /** Creates this job's worktree on the Hub. Only a development job gets one. */
+  readonly workspace: () => Promise<WorkspaceView>;
+  /** Keeps the commit this job produced reachable, under refs/factory/jobs/<id>. */
+  readonly pinCommit: (sha: string) => Promise<void>;
 }
 
 /** Runs one job and returns its JSON result. It must stop when the signal aborts. */
@@ -111,6 +115,8 @@ export async function runAgent(options: AgentOptions): Promise<void> {
           log(`The model context of job ${String(job.id)} was not recorded: ${messageOf(error)}`);
         }
       },
+      workspace: () => hub.createWorkspace(sessionId, { jobId: job.id, attempt: job.attempt }),
+      pinCommit: (sha) => hub.pinCommit(sessionId, { jobId: job.id, attempt: job.attempt }, sha),
     };
     try {
       return { state: 'done', result: await handler(job, cancelled, tools) };

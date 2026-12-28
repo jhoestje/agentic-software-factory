@@ -72,6 +72,21 @@ describe('RepoStore', () => {
     await expect(repos.context('chef/other')).rejects.toThrow(StoreError);
     await expect(repos.context('oops')).rejects.toThrow(StoreError);
   });
+
+  it('checks out a worktree at the current head and pins the commit a job makes there', async () => {
+    const view = await repos.workspace(7, 'chef/tasks');
+    expect(view.sha).toBe(git(source, 'rev-parse', 'HEAD'));
+    expect(git(view.path, 'rev-parse', 'HEAD')).toBe(view.sha);
+    expect(git(view.path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('HEAD'); // detached
+    writeFileSync(join(view.path, 'src', 'new.ts'), 'export const y = 2;');
+    git(view.path, 'add', '-A');
+    git(view.path, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-m', 'work');
+    const sha = git(view.path, 'rev-parse', 'HEAD');
+    await repos.pin(7, 'chef/tasks', sha);
+    const clone = join(directory, 'clones', 'chef', 'tasks.git');
+    expect(git(clone, 'rev-parse', 'refs/factory/jobs/7')).toBe(sha);
+    await expect(repos.pin(7, 'chef/tasks', '0'.repeat(40))).rejects.toThrow('not a commit');
+  });
 });
 
 describe('the route', () => {

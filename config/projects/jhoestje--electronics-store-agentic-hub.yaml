@@ -1,0 +1,15 @@
+# What the factory knows about jhoestje/electronics-store-agentic-hub.
+# The developer may only run these commands inside its worktree; `verify`
+# must pass before it may finish. Adjust the commands to what the repo
+# actually uses.
+verify: mvn -f backend/pom.xml -q test
+commands:
+  - mvn -f backend/pom.xml -q compile
+  - mvn -f backend/pom.xml -q test
+  - npm --prefix frontend ci
+  - npm --prefix frontend run build
+protected:
+  - .github/**
+rules:
+  - Keep changes small and covered by tests.
+  - Do not add dependencies without a reason stated in the summary.

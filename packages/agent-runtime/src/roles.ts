@@ -1,4 +1,5 @@
 import type { RoleHandler } from './agent.js';
+import { developerRole } from './developer.js';
 import { loadHarness } from './harness.js';
 import { HubClient } from './hub-client.js';
 import { modelRole } from './model-role.js';
@@ -13,6 +14,8 @@ export interface RoleOptions {
   readonly harness?: string | undefined;
   /** The Hub's address; model roles read repository snapshots through it. */
   readonly hubUrl?: string | undefined;
+  /** Where the per-project files live. Default `config/projects` under the current directory. */
+  readonly projects?: string | undefined;
 }
 
 /** The handler behind each role. Roles without an entry cannot run yet. */
@@ -29,6 +32,16 @@ export function roleHandler(role: string, options: RoleOptions = {}): RoleHandle
         new OllamaModelProvider(options.modelUrl),
         options.model,
         options.hubUrl === undefined ? undefined : new HubClient(options.hubUrl),
+      );
+    }
+    case 'developer': {
+      if (!options.model) throw new Error(`A ${role} agent needs "model" in its config file`);
+      if (!options.hubUrl) throw new Error('A developer agent needs "hubUrl" in its config file');
+      return developerRole(
+        loadHarness(options.harness ?? `agents/${role}`),
+        new OllamaModelProvider(options.modelUrl),
+        options.model,
+        options.projects ?? 'config/projects',
       );
     }
     default:

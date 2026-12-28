@@ -45,6 +45,8 @@ export const storyState = z.strictObject({
   /** The working criteria from triage. */
   criteria: z.array(z.string()),
   plan: z.string().nullable(),
+  /** The commit the developer produced. States saved before this field existed have none. */
+  commit: z.string().nullable().default(null),
   /** Why the plan was last sent back. */
   lastReview: z.array(z.string()).nullable(),
   /** Why the change was last rejected. */
@@ -66,6 +68,7 @@ export const initialState: StoryState = {
   verifierRejections: 0,
   criteria: [],
   plan: null,
+  commit: null,
   lastReview: null,
   findings: null,
 };
@@ -170,8 +173,10 @@ function resultChanges(state: StoryState, worked: WorkStage, value: unknown): Pa
         ? { stage: 'planning', planReworks: state.planReworks + 1, lastReview: result.reasons }
         : {};
     }
-    case 'development':
-      return stageResults.development.parse(value).outcome === 'ready' ? { stage: 'verification' } : {};
+    case 'development': {
+      const result = stageResults.development.parse(value);
+      return result.outcome === 'ready' ? { stage: 'verification', commit: result.commit } : {};
+    }
     case 'verification': {
       const result = stageResults.verification.parse(value);
       if (result.outcome === 'pass') return { stage: 'ready-for-review' };
@@ -260,8 +265,9 @@ export function jobPayload(state: StoryState, target: WorkStage): Job['payload']
     case 'planning':
       return { ...base, criteria, ...(lastReview && { lastReview }) };
     case 'plan-review':
-    case 'verification':
       return { ...base, criteria, plan };
+    case 'verification':
+      return { ...base, criteria, plan, ...(state.commit && { commit: state.commit }) };
     case 'development':
       return { ...base, criteria, plan, ...(findings && { findings }) };
   }

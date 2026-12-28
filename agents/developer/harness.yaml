@@ -1,0 +1,13 @@
+# Developer harness (v1): system prompt, skills and declared access.
+# The runtime enforces access; this file declares it.
+role: developer
+version: 1
+instructions: instructions.md
+skills: [implement-in-worktree]
+policies: []
+checks: [verify-passes]
+access:
+  story: read
+  repository: write-worktree
+  commands: allowlist
+  network: none

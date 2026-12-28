@@ -4,6 +4,7 @@ import {
   heartbeatRequest,
   type HeartbeatResponse,
   type IntakeStatus,
+  type Job,
   jobContextRequest,
   jobState,
   registerRequest,
@@ -12,6 +13,8 @@ import {
   sessionRequest,
   storyAnswerRequest,
   storySubmitRequest,
+  workspaceCommitRequest,
+  workspaceRequest,
 } from '@factory/shared';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -81,6 +84,25 @@ export function buildApp(
   );
   app.post('/jobs/:id/context', (request, reply) => {
     store.recordContext(jobParams.parse(request.params).id, jobContextRequest.parse(request.body));
+    return reply.code(204).send();
+  });
+
+  const repoOf = (job: Job): string => {
+    const { source } = z.object({ source: z.object({ repository: z.string() }) }).parse(job.payload);
+    return source.repository;
+  };
+  app.post('/jobs/:id/workspace', (request) => {
+    if (!repos) throw new StoreError(404, 'No repositories are set up');
+    const { sessionId, attempt } = workspaceRequest.parse(request.body);
+    const job = store.ownedJob(jobParams.parse(request.params).id, sessionId, attempt);
+    if (job.type !== 'development') throw new StoreError(400, 'Only a development job gets a workspace');
+    return repos.workspace(job.id, repoOf(job));
+  });
+  app.post('/jobs/:id/workspace/commit', async (request, reply) => {
+    if (!repos) throw new StoreError(404, 'No repositories are set up');
+    const { sessionId, attempt, sha } = workspaceCommitRequest.parse(request.body);
+    const job = store.ownedJob(jobParams.parse(request.params).id, sessionId, attempt);
+    await repos.pin(job.id, repoOf(job), sha);
     return reply.code(204).send();
   });
 

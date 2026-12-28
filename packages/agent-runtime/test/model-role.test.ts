@@ -46,6 +46,8 @@ const tools = (): JobTools & { contexts: ModelContext[] } => {
       contexts.push(context);
       return Promise.resolve();
     },
+    workspace: () => Promise.reject(new Error('no workspace in this test')),
+    pinCommit: () => Promise.resolve(),
   };
 };
 
@@ -138,7 +140,9 @@ it('needs a model for model-backed roles, and knows echo', () => {
   expect(() => roleHandler('verifier')).toThrow('needs "model"');
   expect(() => roleHandler('chief-of-staff', { model: 'm', harness: harnessDir })).not.toThrow();
   expect(typeof roleHandler('echo')).toBe('function');
-  expect(() => roleHandler('developer')).toThrow('No handler is implemented');
+  expect(() => roleHandler('developer')).toThrow('needs "model"');
+  expect(() => roleHandler('developer', { model: 'm' })).toThrow('needs "hubUrl"');
+  expect(() => roleHandler('nobody')).toThrow('No handler is implemented');
 });
 
 it('loads the architect harness and accepts a planning result', async () => {

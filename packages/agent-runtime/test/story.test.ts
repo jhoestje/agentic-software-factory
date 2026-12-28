@@ -66,7 +66,7 @@ beforeEach(async () => {
     triage: () => ({ outcome: 'ready', acceptanceCriteria: ['works'], reasons: [], inferred: [] }),
     planning: () => ({ outcome: 'ready', plan: 'the plan' }),
     'plan-review': () => ({ outcome: 'approve', reasons: [] }),
-    development: () => ({ outcome: 'ready', summary: 'done' }),
+    development: () => ({ outcome: 'ready', summary: 'done', commit: 'a'.repeat(40) }),
     verification: () => pass,
   };
 });
