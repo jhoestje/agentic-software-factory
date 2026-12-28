@@ -2,18 +2,20 @@
 # file to github.yaml, fill it in and set HUB_GITHUB_TOKEN (see README.md).
 
 # The project's address in the browser; .../orgs/<name>/projects/1 works too.
-project: https://github.com/users/your-name/projects/1
+project: https://github.com/users/jhoestje/projects/2
 
 # The board column that means a story is ready to be worked on.
-ready_column: Ready
+#ready_column: Ready
+ready_column: Todo
 
 # An issue must carry all of these labels.
-labels: [factory]
+# labels: [factory]
+labels: [good first issue]
 
 # The repositories the factory may work on. The repository an issue belongs to
 # is the one whose code will be modified; issues from others are skipped.
 repositories:
-  - your-name/your-repository
+  - jhoestje/electronics-store-agentic-hub
 
 # How often to look, in seconds; at least 30.
 poll_seconds: 60

@@ -1,0 +1,17 @@
+# Which issues the Hub pulls from a GitHub project (see README.md for the token).
+
+project: https://github.com/users/jhoestje/projects/2
+
+# The board column that means a story is ready to be worked on.
+ready_column: Ready
+
+# An issue must carry all of these labels.
+labels: [good first issue]
+
+# The repositories the factory may work on. The repository an issue belongs to
+# is the one whose code will be modified; issues from others are skipped.
+repositories:
+  - jhoestje/electronics-store-agentic-hub
+
+# How often to look, in seconds; at least 30.
+poll_seconds: 60
