@@ -124,6 +124,7 @@ interface Comment {
 /** Tags carry the hub id — `#sf-q11-john-pc` — so answers never reach the wrong hub. */
 const questionTag = (sequence: number, hub: string) => `#sf-q${String(sequence)}-${hub}`;
 const answerTag = (sequence: number, hub: string) => `#sf-a${String(sequence)}-${hub}`;
+const pickedTag = (sequence: number, hub: string) => `#sf-p${String(sequence)}-${hub}`;
 
 /**
  * Pulls ready issues from a GitHub project and submits each one once as a story.
@@ -239,6 +240,9 @@ export class GitHubIntake {
           try {
             store.answerStory(storyId, { sequence: question.sequence, answer });
             this.#log(`Answered the question of story ${storyId} from ${reply.html_url}: ${answer.slice(0, 60)}`);
+            await this.#rest<Comment>('POST', path, {
+              body: `**${pickedTag(question.sequence, this.id)}** — the software factory hub \`${this.id}\` picked up your answer for processing.`,
+            });
           } catch (error) {
             if (!(error instanceof StoreError && error.statusCode === 409)) throw error;
           }

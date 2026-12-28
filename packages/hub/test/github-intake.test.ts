@@ -19,6 +19,7 @@ const config = intakeSchema.parse({
   ready_column: 'Ready',
   labels: ['factory'],
   repositories: ['chef/tasks'],
+  hub_id: 'test-hub',
 });
 
 interface GraphRequest {
@@ -65,7 +66,6 @@ const createIntake = () =>
     limits: { current: limits },
     config: settings,
     token: 'secret-token',
-    hubId: 'test-hub',
     apiUrl: `http://127.0.0.1:${String((github.address() as AddressInfo).port)}`,
     restUrl: `http://127.0.0.1:${String((github.address() as AddressInfo).port)}`,
     log: (message) => logged.push(message),
@@ -248,6 +248,7 @@ describe('questions on the issue', () => {
     expect(store.getStory(storyId).events).toContainEqual(
       expect.objectContaining({ type: 'HumanAnswered', payload: { sequence, answer: 'it is src/pages/index.tsx' } }),
     );
+    expect(posted.at(-1)?.body).toContain(`#sf-p${String(sequence)}-test-hub`);
     expect(store.listJobs('pending')).toMatchObject([{ type: 'triage' }]);
   });
 

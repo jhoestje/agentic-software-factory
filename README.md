@@ -112,11 +112,12 @@ shows the latest pull, including ready items that were skipped and why.
 The only thing the Hub writes to GitHub is issue comments. When a story needs a
 human, the question is posted on its issue tagged `#sf-q<sequence>-<hub>`; a reply
 comment starting `#sf-a<sequence>-<hub>` feeds the answer back into the pipeline
-on the next pull. `<hub>` is `HUB_ID`, or the machine's hostname — it names which
-hub asked, and keeps answers from reaching the wrong one when several hubs watch
-the same repository. Comments without the tag are ignored, so normal discussion is
-never read as an answer. The posted comment link is kept in the story's history
-(`QuestionPosted`).
+on the next pull. `<hub>` is `hub_id` in the intake file, or the machine's
+hostname — it names which hub asked, and keeps answers from reaching the wrong one
+when several hubs watch the same repository. Comments without the tag are ignored, so normal discussion is
+never read as an answer. When an answer is picked up, the Hub confirms it on the
+issue with a `#sf-p<sequence>-<hub>` comment. The posted question link is kept in
+the story's history (`QuestionPosted`).
 
 | Package | Contents |
 |---------|----------|
