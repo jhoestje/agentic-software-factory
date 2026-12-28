@@ -8,6 +8,8 @@ import {
   type ModelContext,
   type RegisterRequest,
   type RegisterResponse,
+  type RepoContext,
+  repoContext,
   registerResponse,
 } from '@factory/shared';
 
@@ -43,6 +45,10 @@ export class HubClient {
     await this.#post(`/jobs/${String(jobId)}/report`, { sessionId, attempt, outcome });
   }
 
+  async repoContext(ownerName: string): Promise<RepoContext> {
+    return repoContext.parse(await this.#get(`/repos/${ownerName}/context`, 130_000));
+  }
+
   async postContext(sessionId: string, { jobId, attempt }: ClaimRef, context: ModelContext): Promise<void> {
     await this.#post(`/jobs/${String(jobId)}/context`, { sessionId, attempt, context });
   }
@@ -52,14 +58,24 @@ export class HubClient {
   }
 
   async #post(path: string, body: unknown): Promise<unknown> {
+    return this.#fetch(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async #get(path: string, timeoutMs = 5_000): Promise<unknown> {
+    return this.#fetch(path, {}, timeoutMs);
+  }
+
+  async #fetch(path: string, init: RequestInit, timeoutMs = 5_000): Promise<unknown> {
     let status: number;
     let text: string;
     try {
       const response = await fetch(new URL(path, this.hubUrl), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(5_000),
+        ...init,
+        signal: AbortSignal.timeout(timeoutMs),
       });
       status = response.status;
       text = await response.text();

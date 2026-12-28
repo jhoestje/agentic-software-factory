@@ -67,8 +67,17 @@ qwen3:0.6b (story moved triage → planning) and live with gpt-oss:20b against
 the user's real board ("Test Story" imported, CoS asked a question). The
 architect harness was added the same day (`agents/architect/`, same
 `modelRole` machinery, gpt-oss:20b). It cannot read the repository — plans
-mark guesses as assumptions until repo read access exists. Next action: the
-verifier harness for plan-review, or step 4 (replay).
+mark guesses as assumptions until repo read access exists. The verifier
+harness followed the same day (`agents/verifier/`, covers plan-review and
+verification; instructed to ask for evidence on verification jobs — it sees a repo snapshot
+but still no change or running app). Repo read access built the same day:
+`packages/hub/src/repos.ts` keeps a bare clone per allowed repo and serves
+snapshots over `GET /repos/:owner/:name/context` (tree + priority-ordered
+files, 150 KB cap). The token reaches git only through env
+(`GIT_CONFIG_KEY/VALUE`), never argv — git's credential helper is disabled to
+prevent prompt hangs; a bare clone needs an explicit fetch refspec to advance.
+Verified live against the user's private repo. Next action: the developer
+(worktree + commands per Q23/Q32), or step 4 (replay).
 `chief-of-staff-prompt-draft.md` needs user review.
 
 Agreed 2026-12-24: human merges for now, as a replaceable step (plan Q21). The

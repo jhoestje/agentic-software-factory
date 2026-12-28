@@ -1,0 +1,88 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { RepoStore, StoreError } from '@factory/hub';
+import { buildApp } from '@factory/hub';
+import { HubStore, type Limits } from '@factory/hub';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+const limits: Limits = {
+  plan_reworks: 2,
+  verifier_rejections: 2,
+  crash_retries: 1,
+  developer_attempts: 5,
+  plan_reworks_with_two_architects: 1,
+};
+
+let directory: string;
+let source: string;
+let repos: RepoStore;
+
+const git = (dir: string, ...args: string[]) =>
+  execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), 'repos-'));
+  source = join(directory, 'source');
+  mkdirSync(join(source, 'src'), { recursive: true });
+  writeFileSync(join(source, 'AGENTS.md'), '# rules');
+  writeFileSync(join(source, 'README.md'), '# readme');
+  writeFileSync(join(source, 'src', 'app.ts'), 'export const x = 1;');
+  writeFileSync(join(source, 'pnpm-lock.yaml'), 'lockfileVersion: 9');
+  writeFileSync(join(source, 'big.ts'), `// ${'x'.repeat(30_000)}`);
+  writeFileSync(join(source, 'logo.png'), Buffer.from([0x89, 0x50, 0x00, 0x0a]));
+  git(source, 'init', '-b', 'main');
+  git(source, 'add', '-A');
+  git(source, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-m', 'init');
+  repos = new RepoStore({
+    dir: join(directory, 'clones'),
+    allowed: () => ['chef/tasks'],
+    remoteFor: () => source,
+  });
+});
+
+afterEach(() => {
+  rmSync(directory, { recursive: true });
+});
+
+describe('RepoStore', () => {
+  it('serves the tree and the useful files at the default branch', async () => {
+    const context = await repos.context('chef/tasks');
+    expect(context.branch).toBe('main');
+    expect(context.sha).toBe(git(source, 'rev-parse', 'HEAD'));
+    expect(context.tree).toContain('src/app.ts');
+    const paths = context.files.map(({ path }) => path);
+    expect(paths).toEqual(['AGENTS.md', 'README.md', 'src/app.ts', 'big.ts']);
+    expect(context.files[0]).toMatchObject({ path: 'AGENTS.md', content: '# rules' });
+    expect(context.truncated).toBe(true); // the oversized file and the binary
+  });
+
+  it('fetches changes on the next call', async () => {
+    await repos.context('chef/tasks');
+    writeFileSync(join(source, 'src', 'new.ts'), 'export const y = 2;');
+    git(source, 'add', '-A');
+    git(source, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-m', 'more');
+    const context = await repos.context('chef/tasks');
+    expect(context.sha).toBe(git(source, 'rev-parse', 'HEAD'));
+    expect(context.files.map(({ path }) => path)).toContain('src/new.ts');
+  });
+
+  it('refuses repositories outside the list and bad names', async () => {
+    await expect(repos.context('chef/other')).rejects.toThrow(StoreError);
+    await expect(repos.context('oops')).rejects.toThrow(StoreError);
+  });
+});
+
+describe('the route', () => {
+  it('serves a snapshot and refuses unknown repositories', async () => {
+    const store = new HubStore(':memory:', { leaseMs: 1_000 });
+    const app = buildApp(store, { limits: { current: limits }, repos });
+    const ok = await app.inject({ method: 'GET', url: '/repos/chef/tasks/context' });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toMatchObject({ repository: 'chef/tasks', branch: 'main' });
+    expect((await app.inject({ method: 'GET', url: '/repos/chef/other/context' })).statusCode).toBe(404);
+    await app.close();
+    store.close();
+  });
+});

@@ -22,6 +22,10 @@
   a `ModelProvider`.
 - `packages/providers`: the `ModelProvider` interface and its Ollama
   implementation. Providers turn messages into JSON that matches a schema.
+- `packages/hub/src/repos.ts` keeps a bare clone per allowed repository and
+  serves snapshots over `GET /repos/:owner/:name/context`. The token reaches
+  git only as a per-call `http.extraHeader`; it never lands in a config, a
+  remote URL, a log or an agent.
 - `agents/<role>`: versioned harness folders (`harness.yaml`, `instructions.md`,
   `skills/`, `checks/`). Access declared in a harness is a promise, not an
   enforcement; the runtime and Hub enforce what a job can do.

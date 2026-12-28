@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
 import { GitHubIntake, IntakeWatcher } from './github-intake.js';
 import { LimitsWatcher } from './limits.js';
+import { RepoStore } from './repos.js';
 import { HubStore } from './store.js';
 
 // The Hub refuses to start when the limits file is missing or unusable, or when the optional intake file is unusable.
@@ -25,7 +26,14 @@ mkdirSync(dirname(databasePath), { recursive: true });
 const store = new HubStore(databasePath, { crashRetries: limits.current.crash_retries });
 const token = process.env.HUB_GITHUB_TOKEN;
 const intake = intakeConfig && token ? new GitHubIntake({ store, limits, config: intakeConfig, token }) : undefined;
-const app = buildApp(store, { webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)), limits, intake });
+const repos =
+  intakeConfig &&
+  new RepoStore({
+    dir: resolve(dirname(databasePath), 'repos'),
+    allowed: () => intakeConfig.current.repositories,
+    token,
+  });
+const app = buildApp(store, { webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)), limits, intake, repos });
 const sweep = setInterval(() => {
   store.releaseExpiredClaims();
 }, 5_000);

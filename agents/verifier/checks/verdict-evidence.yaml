@@ -1,0 +1,6 @@
+# What the runtime checks before a verifier result is accepted (Q31 access
+# table: "Verdict with reasons", Q27: pass needs a passed check per criterion).
+# Enforced by the workflow, not by the prompt: the Hub already refuses a pass
+# without a passed check for every criterion.
+kind: schema-complete
+description: Approve/rework carry reasons; pass/reject carry findings and one evidence-backed check per criterion.

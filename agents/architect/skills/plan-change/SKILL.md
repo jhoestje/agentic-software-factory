@@ -15,7 +15,7 @@ can check the plan against the criteria.
    A criterion with no step or test means the plan is not ready.
 4. Name the tests to add or update and the project's verify command (it is in
    the project's rules, e.g. `pnpm verify`).
-5. Mark assumptions about the repository explicitly; you cannot see its
-   files. A wrong guess costs a review round.
+5. Mark assumptions about the repository explicitly; the snapshot may not
+   show every file. A wrong guess costs a review round.
 6. On a rework, start from `lastReview`: fix every listed reason before
    anything else.

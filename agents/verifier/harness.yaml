@@ -1,0 +1,14 @@
+# Verifier harness (v1): system prompt, skills and declared access.
+# The runtime enforces access; this file declares it.
+role: verifier
+version: 1
+instructions: instructions.md
+skills: [review-plan, verify-change]
+policies: []
+checks: [verdict-evidence]
+access:
+  story: read
+  plan: read
+  repository: read
+  commands: none
+  network: none

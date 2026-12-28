@@ -1,7 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { loadHarness, modelRole, roleHandler, type JobTools } from '@factory/agent-runtime';
 import type { ChatMessage, ModelProvider } from '@factory/model-provider';
-import type { Job, ModelContext } from '@factory/shared';
+import type { Job, ModelContext, RepoContext } from '@factory/shared';
+import type { HubClient } from '@factory/agent-runtime';
 import { expect, it } from 'vitest';
 
 const harnessDir = fileURLToPath(new URL('../../../agents/chief-of-staff', import.meta.url));
@@ -113,9 +114,28 @@ it('refuses a job that is not a story stage', async () => {
   ).rejects.toThrow('cannot work on a ping job');
 });
 
+it('adds the repository snapshot to the prompt when the story names one', async () => {
+  const snapshot: RepoContext = {
+    repository: 'chef/tasks',
+    sha: '0123456789abcdef',
+    branch: 'main',
+    tree: ['src/app.ts'],
+    files: [{ path: 'src/app.ts', content: 'export const x = 1;' }],
+    truncated: false,
+  };
+  const provider = fake({ outcome: 'ready', plan: 'step 1' });
+  const hub = { repoContext: (name: string) => (name === 'chef/tasks' ? Promise.resolve(snapshot) : Promise.reject(new Error('no'))) } as unknown as HubClient;
+  const withRepo = job('planning', { title: 'T', description: 'D', source: { repository: 'chef/tasks' } });
+  await modelRole(loadHarness(harnessDir), provider, 'm', hub)(withRepo, new AbortController().signal, tools());
+  const message = provider.calls[0]?.messages[1]?.content;
+  expect(message).toContain('Repository chef/tasks at 0123456789 (main)');
+  expect(message).toContain('=== src/app.ts ===');
+});
+
 it('needs a model for model-backed roles, and knows echo', () => {
   expect(() => roleHandler('chief-of-staff')).toThrow('needs "model"');
   expect(() => roleHandler('architect')).toThrow('needs "model"');
+  expect(() => roleHandler('verifier')).toThrow('needs "model"');
   expect(() => roleHandler('chief-of-staff', { model: 'm', harness: harnessDir })).not.toThrow();
   expect(typeof roleHandler('echo')).toBe('function');
   expect(() => roleHandler('developer')).toThrow('No handler is implemented');
@@ -134,4 +154,17 @@ it('loads the architect harness and accepts a planning result', async () => {
     tools(),
   );
   expect(result).toEqual(plan);
+});
+
+it('loads the verifier harness and accepts both its result shapes', async () => {
+  const dir = fileURLToPath(new URL('../../../agents/verifier', import.meta.url));
+  const harness = loadHarness(dir);
+  expect(harness).toMatchObject({ role: 'verifier', version: 1 });
+  expect(harness.systemPrompt).toContain('Verifier');
+  expect(harness.systemPrompt).toContain('Review a plan');
+  expect(harness.systemPrompt).toContain('Verify a change');
+  const handler = modelRole(harness, fake({ outcome: 'rework', reasons: ['criterion 2 has no test'] }), 'm');
+  expect(await handler(job('plan-review'), new AbortController().signal, tools())).toMatchObject({
+    outcome: 'rework',
+  });
 });

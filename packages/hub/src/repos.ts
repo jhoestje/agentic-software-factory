@@ -1,0 +1,132 @@
+import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+import type { RepoContext } from '@factory/shared';
+import { StoreError } from './store.js';
+
+const exec = promisify(execFile);
+const repoName = /^[\w.-]+\/[\w.-]+$/;
+
+// Files that never help a role: locks, binaries and generated artifacts.
+const skipFile = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$|\.(png|jpe?g|gif|ico|pdf|zip|gz|woff2?|ttf|exe|dll|so|dylib|map)$/i;
+// What a role should see first; everything else follows in path order.
+const priority = [/^agents\.md$/i, /^readme/i, /^package\.json$/, /^(pnpm-workspace\.yaml|tsconfig.*\.json|.*\.config\.(js|cjs|mjs|ts))$/, /^(src|lib|app|test|tests|__tests__|spec)\//];
+
+const maxFileBytes = 24_000;
+const maxTotalBytes = 150_000;
+
+export interface RepoOptions {
+  /** Folder that holds the bare clones. */
+  readonly dir: string;
+  /** The repositories the factory may read; read again on every call. */
+  readonly allowed: () => readonly string[];
+  /** Token for private repositories. Passed to git per call, never written into a config or remote. */
+  readonly token?: string | undefined;
+  /** The remote to clone from; tests substitute a local path. */
+  readonly remoteFor?: (name: string) => string;
+}
+
+/**
+ * Keeps a bare clone per allowed repository and serves read-only snapshots of
+ * the default branch. The Hub owns the credentials; agents only ever see file
+ * contents, never the token or the clone itself.
+ */
+export class RepoStore {
+  readonly #options: RepoOptions;
+  /** One sync per repository at a time; later callers join it. */
+  readonly #syncing = new Map<string, Promise<void>>();
+
+  constructor(options: RepoOptions) {
+    this.#options = options;
+  }
+
+  /** Fetches the repository's default branch and returns its tree plus the contents of the useful files. */
+  async context(name: string): Promise<RepoContext> {
+    if (!repoName.test(name)) throw new StoreError(400, 'Use owner/name');
+    if (!this.#options.allowed().some((known) => known.toLowerCase() === name.toLowerCase()))
+      throw new StoreError(404, `Repository ${name} is not in the list`);
+    const dir = join(this.#options.dir, ...name.split('/').map((part, i) => (i === 1 ? `${part}.git` : part)));
+    await this.#sync(name, dir);
+    const branch = (await this.#git(dir, 'symbolic-ref', '--short', 'HEAD')).trim();
+    const sha = (await this.#git(dir, 'rev-parse', 'HEAD')).trim();
+    const tree = (await this.#git(dir, 'ls-tree', '-r', '--name-only', sha))
+      .split('\n')
+      .filter((line) => line !== '');
+    const wanted = tree.filter((path) => !skipFile.test(path)).sort(byPriority);
+    const files: RepoContext['files'] = [];
+    let truncated = false;
+    let total = 0;
+    for (const path of wanted) {
+      if (total >= maxTotalBytes) {
+        truncated = true;
+        break;
+      }
+      const content = await this.#git(dir, 'show', `${sha}:${path}`).catch(() => null);
+      if (content === null || content.includes(String.fromCharCode(0))) {
+        truncated = true;
+        continue;
+      }
+      const cut = content.slice(0, maxFileBytes);
+      if (cut !== content || total + cut.length > maxTotalBytes) truncated = true;
+      files.push({ path, content: cut + (cut === content ? '' : '\n…file truncated') });
+      total += cut.length;
+    }
+    return { repository: name, sha, branch, tree, files, truncated };
+  }
+
+  /** Clones once, then fetches on every call so the snapshot is current. */
+  async #sync(name: string, dir: string): Promise<void> {
+    const running = this.#syncing.get(name);
+    if (running) return running;
+    const work = (async () => {
+      if (existsSync(dir)) {
+        // A bare clone carries no fetch refspec; give it every time so branches actually advance.
+        await this.#git(dir, 'fetch', '--prune', 'origin', '+refs/heads/*:refs/heads/*');
+      } else {
+        mkdirSync(dirname(dir), { recursive: true });
+        const remote = (this.#options.remoteFor ?? ((n) => `https://github.com/${n}.git`))(name);
+        await this.#git(null, 'clone', '--bare', remote, dir);
+      }
+    })().finally(() => {
+      this.#syncing.delete(name);
+    });
+    this.#syncing.set(name, work);
+    return work;
+  }
+
+  async #git(dir: string | null, ...args: string[]): Promise<string> {
+    // The token travels in the environment, never in argv: it must not appear in a process list or an error message.
+    // GIT_TERMINAL_PROMPT and an empty credential.helper keep git from stalling on a prompt when auth fails.
+    const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+    if (this.#options.token) {
+      env.GIT_CONFIG_COUNT = '2';
+      env.GIT_CONFIG_KEY_0 = 'http.extraHeader';
+      env.GIT_CONFIG_VALUE_0 = `Authorization: Basic ${Buffer.from(`x-access-token:${this.#options.token}`).toString('base64')}`;
+      env.GIT_CONFIG_KEY_1 = 'credential.helper';
+      env.GIT_CONFIG_VALUE_1 = '';
+    }
+    try {
+      const { stdout } = await exec('git', [...(dir === null ? [] : ['-C', dir]), ...args], {
+        env,
+        maxBuffer: 64 * 1024 * 1024,
+        timeout: 120_000,
+      });
+      return stdout;
+    } catch (error) {
+      const stderr = error instanceof Error && 'stderr' in error ? String(error.stderr) : '';
+      throw new Error(`git ${args[0] ?? ''} failed for ${dir ?? 'clone'}: ${stderr.trim() || String(error)}`, {
+        cause: error,
+      });
+    }
+  }
+}
+
+function rankOf(path: string): number {
+  const index = priority.findIndex((rule) => rule.test(path));
+  return index === -1 ? priority.length : index;
+}
+
+function byPriority(a: string, b: string): number {
+  return rankOf(a) - rankOf(b) || a.localeCompare(b);
+}

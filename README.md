@@ -185,15 +185,34 @@ chief of staff:
 pnpm agent config/agents/architect-local.json
 ```
 
-Its harness is [`agents/architect/`](agents/architect). It cannot read the
-repository yet, so the plan marks every guess about the code as an assumption;
-a separate verifier still has to approve the plan before development starts.
+Its harness is [`agents/architect/`](agents/architect). It reads a snapshot
+of the repository — file list plus the useful files, capped in size — and
+marks whatever is still missing as assumptions; a separate verifier still has
+to approve the plan before development starts.
+
+### The verifier
+
+The verifier is the independent check and works two job types:
+
+- `plan-review`: approves the plan or sends it back with reasons — every
+  criterion must map to concrete steps and tests.
+- `verification`: judges the finished change against every criterion. It can
+  see the repository but not the change or a running app yet, so today it asks
+  for evidence instead of passing on the plan alone.
+
+```sh
+pnpm agent config/agents/verifier-local.json
+```
+
+Its harness is [`agents/verifier/`](agents/verifier). The workflow also
+refuses a `pass` that lacks a passed check for every criterion, so a
+rubber-stamp cannot get through even if a model tries one.
 
 ### Make a role work
 
 The Hub lists the planned roles in
 [`role-catalog.ts`](packages/hub/src/role-catalog.ts). `echo`,
-`chief-of-staff` and `architect` have code behind them. To add another, give it an entry in
+`chief-of-staff`, `architect` and `verifier` have code behind them. To add another, give it an entry in
 [`roles.ts`](packages/agent-runtime/src/roles.ts) — for a model-backed role,
 add its harness under `agents/<role>` and reuse `modelRole` — plus an agent
 file in `config/agents/`. A handler receives a job and returns a JSON result;
@@ -214,6 +233,7 @@ it must stop when its abort signal fires.
 | GET | `/jobs`, `/jobs?state=pending`, `/jobs/:id` | Inspect the queue |
 | POST | `/jobs` | Queue a job |
 | POST | `/jobs/:id/context` | Record what a job sent a model and its reply |
+| GET | `/repos/:owner/:name/context` | Read-only snapshot of an allowed repository: file list and contents |
 | POST | `/jobs/:id/report` | Record `done` or `failed` |
 | GET | `/stories` | Stories, their stage and whether they need the human |
 | POST | `/stories` | Submit a story (title, description, optional criteria) and queue its first job |

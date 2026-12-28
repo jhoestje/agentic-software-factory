@@ -18,6 +18,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { z, ZodError } from 'zod';
 import { type GitHubIntake } from './github-intake.js';
 import { type LimitsSource } from './limits.js';
+import { type RepoStore } from './repos.js';
 import { roleCatalog } from './role-catalog.js';
 import { type HubStore, StoreError } from './store.js';
 
@@ -28,7 +29,12 @@ const storyParams = z.object({ id: z.string().min(1) });
 
 export function buildApp(
   store: HubStore,
-  { webRoot, limits, intake }: { webRoot?: string; limits: LimitsSource; intake?: GitHubIntake | undefined },
+  {
+    webRoot,
+    limits,
+    intake,
+    repos,
+  }: { webRoot?: string; limits: LimitsSource; intake?: GitHubIntake | undefined; repos?: RepoStore | undefined },
 ): FastifyInstance {
   const app = Fastify();
   if (webRoot) app.register(fastifyStatic, { root: webRoot });
@@ -91,6 +97,13 @@ export function buildApp(
   app.post('/intake/pull', () => {
     if (!intake) throw new StoreError(409, 'GitHub intake is not set up');
     return intake.pull();
+  });
+
+  const repoParams = z.object({ owner: z.string(), name: z.string() });
+  app.get('/repos/:owner/:name/context', (request) => {
+    if (!repos) throw new StoreError(404, 'No repositories are set up');
+    const { owner, name } = repoParams.parse(request.params);
+    return repos.context(`${owner}/${name}`);
   });
 
   return app;

@@ -16,7 +16,7 @@ const configPath = process.argv[2];
 if (!configPath) throw new Error('Usage: pnpm agent <config file>');
 const source = readFileSync(configPath, 'utf8');
 const { hubUrl, modelUrl, harness, ...identity } = agentConfig.parse(JSON.parse(source));
-const handler = roleHandler(identity.role, { model: identity.model, modelUrl, harness });
+const handler = roleHandler(identity.role, { model: identity.model, modelUrl, harness, hubUrl });
 
 const stop = new AbortController();
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

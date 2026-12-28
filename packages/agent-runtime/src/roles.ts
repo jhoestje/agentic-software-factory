@@ -1,5 +1,6 @@
 import type { RoleHandler } from './agent.js';
 import { loadHarness } from './harness.js';
+import { HubClient } from './hub-client.js';
 import { modelRole } from './model-role.js';
 import { OllamaModelProvider } from '@factory/model-provider';
 
@@ -10,6 +11,8 @@ export interface RoleOptions {
   readonly modelUrl?: string | undefined;
   /** The role's harness folder. Default `agents/<role>` under the current directory. */
   readonly harness?: string | undefined;
+  /** The Hub's address; model roles read repository snapshots through it. */
+  readonly hubUrl?: string | undefined;
 }
 
 /** The handler behind each role. Roles without an entry cannot run yet. */
@@ -18,12 +21,14 @@ export function roleHandler(role: string, options: RoleOptions = {}): RoleHandle
     case 'echo':
       return (job) => Promise.resolve(job.payload);
     case 'chief-of-staff':
-    case 'architect': {
+    case 'architect':
+    case 'verifier': {
       if (!options.model) throw new Error(`A ${role} agent needs "model" in its config file`);
       return modelRole(
         loadHarness(options.harness ?? `agents/${role}`),
         new OllamaModelProvider(options.modelUrl),
         options.model,
+        options.hubUrl === undefined ? undefined : new HubClient(options.hubUrl),
       );
     }
     default:

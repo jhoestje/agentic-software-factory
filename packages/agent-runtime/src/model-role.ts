@@ -3,14 +3,18 @@ import { type ChatMessage, ModelError, type ModelProvider } from '@factory/model
 import { z } from 'zod';
 import type { RoleHandler } from './agent.js';
 import type { Harness } from './harness.js';
+import type { HubClient } from './hub-client.js';
+
+const withSource = z.object({ source: z.object({ repository: z.string() }).partial().optional() });
 
 /**
- * Answers each job by asking a model inside the role's harness. The model gets
- * one correction try when its reply does not match the stage's result shape;
- * the Hub still checks the reported result. What was sent and returned is
- * recorded in the story's events.
+ * Answers each job by asking a model inside the role's harness. When the job's
+ * story names a repository, a read-only snapshot of it from the Hub joins the
+ * prompt. The model gets one correction try when its reply does not match the
+ * stage's result shape; the Hub still checks the reported result. What was
+ * sent and returned is recorded in the story's events.
  */
-export function modelRole(harness: Harness, provider: ModelProvider, model: string): RoleHandler {
+export function modelRole(harness: Harness, provider: ModelProvider, model: string, hub?: HubClient): RoleHandler {
   return async (job, signal, tools) => {
     const stage = workStage.safeParse(job.type);
     if (!stage.success) throw new Error(`A ${harness.role} agent cannot work on a ${job.type} job`);
@@ -19,7 +23,7 @@ export function modelRole(harness: Harness, provider: ModelProvider, model: stri
       { role: 'system', content: harness.systemPrompt },
       {
         role: 'user',
-        content: `Do this job and reply with only the result JSON.\n\n${JSON.stringify({ type: job.type, payload: job.payload })}`,
+        content: `Do this job and reply with only the result JSON.\n\n${JSON.stringify({ type: job.type, payload: job.payload })}${await repoSection(job, hub)}`,
       },
     ];
     const ask = () => provider.structured(model, messages, z.toJSONSchema(expected), signal);
@@ -40,4 +44,13 @@ export function modelRole(harness: Harness, provider: ModelProvider, model: stri
       reply = await ask();
     }
   };
+}
+
+async function repoSection(job: Parameters<RoleHandler>[0], hub: HubClient | undefined): Promise<string> {
+  const repository = withSource.safeParse(job.payload).data?.source?.repository;
+  if (!hub || !repository) return '';
+  const { sha, branch, tree, files, truncated } = await hub.repoContext(repository);
+  const note = truncated ? ' The snapshot is incomplete; mark what it does not show as assumptions.' : '';
+  const contents = files.map(({ path, content }) => `=== ${path} ===\n${content}`).join('\n\n');
+  return `\n\nRepository ${repository} at ${sha.slice(0, 10)} (${branch}).${note}\n${tree.join('\n')}\n\n${contents}`;
 }

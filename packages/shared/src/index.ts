@@ -99,6 +99,17 @@ export const modelContext = z.strictObject({
 });
 export type ModelContext = z.infer<typeof modelContext>;
 
+/** A read-only snapshot of one repository commit the Hub gives to roles (Q15). */
+export const repoContext = z.object({
+  repository: z.string(),
+  sha: z.string(),
+  branch: z.string(),
+  tree: z.array(z.string()),
+  files: z.array(z.object({ path: z.string(), content: z.string() })),
+  truncated: z.boolean(),
+});
+export type RepoContext = z.infer<typeof repoContext>;
+
 export const jobContextRequest = z.strictObject({
   sessionId: z.string().min(1),
   attempt: z.number().int().positive(),
