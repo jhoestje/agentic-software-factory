@@ -14,6 +14,7 @@ import {
   type StorySubmitRequest,
   type StoryView,
   type WorkStage,
+  type WorkspaceRequest,
   workStage,
 } from '@factory/shared';
 import Database from 'better-sqlite3';
@@ -265,11 +266,13 @@ export class HubStore {
       const reported = row.result === null ? row.state : 'done';
       if (owned && reported === outcome.state) return toJob(row);
       if (!owned || row.state !== 'claimed') throw new StoreError(409, 'The agent no longer owns this job');
+      const run = row.run_id === null ? null : this.#stories.run(row.run_id);
       const problem =
-        row.run_id !== null && outcome.state === 'done'
-          ? resultProblem(this.#stories.run(row.run_id).state, workStage.parse(row.type), outcome.result)
-          : undefined;
+        outcome.state === 'done' && run ? resultProblem(run.state, workStage.parse(row.type), outcome.result) : undefined;
       const recorded = problem === undefined ? outcome : { state: 'failed' as const, error: problem };
+      // A failed job keeps its worktree; point at it in the error so the change can be inspected.
+      const worktree = run?.state.worktree;
+      if (recorded.state === 'failed' && worktree) recorded.error += ` (worktree kept at ${worktree})`;
       this.#db
         .prepare('UPDATE queue SET state = ?, result = ?, error = ?, lease_expires_at = NULL, updated_at = ? WHERE id = ?')
         .run(
@@ -304,6 +307,21 @@ export class HubStore {
   releaseExpiredClaims(): void {
     this.#transaction(() => {
       this.#releaseClaims('lease_expires_at <= ?', this.#now());
+    });
+  }
+
+  /** Records the worktree the Hub made for a job, in the story's events. Only the owning session may add it. */
+  recordWorkspace(jobId: number, { sessionId, attempt }: WorkspaceRequest, path: string): void {
+    this.#transaction(() => {
+      const row = this.#jobRow(jobId);
+      const owned = row.claim_session === sessionId && row.attempt === attempt;
+      if (!owned || row.state !== 'claimed') throw new StoreError(409, 'The agent no longer owns this job');
+      if (row.run_id === null) return;
+      this.#record(row.run_id, 'WorkspaceReady', `agent:${String(row.claimed_by)}`, {
+        jobId: row.id,
+        stage: workStage.parse(row.type),
+        path,
+      });
     });
   }
 

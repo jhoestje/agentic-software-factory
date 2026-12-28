@@ -91,12 +91,14 @@ export function buildApp(
     const { source } = z.object({ source: z.object({ repository: z.string() }) }).parse(job.payload);
     return source.repository;
   };
-  app.post('/jobs/:id/workspace', (request) => {
+  app.post('/jobs/:id/workspace', async (request) => {
     if (!repos) throw new StoreError(404, 'No repositories are set up');
     const { sessionId, attempt } = workspaceRequest.parse(request.body);
     const job = store.ownedJob(jobParams.parse(request.params).id, sessionId, attempt);
     if (job.type !== 'development') throw new StoreError(400, 'Only a development job gets a workspace');
-    return repos.workspace(job.id, repoOf(job));
+    const view = await repos.workspace(job.id, repoOf(job));
+    store.recordWorkspace(job.id, { sessionId, attempt }, view.path);
+    return view;
   });
   app.post('/jobs/:id/workspace/commit', async (request, reply) => {
     if (!repos) throw new StoreError(404, 'No repositories are set up');

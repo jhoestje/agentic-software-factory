@@ -90,7 +90,9 @@ in the agent process for now — the container (Q32) is still ahead. The
 verifier then got the missing eye: `GET /repos/:owner/:name/commits/:sha`
 serves a commit's diff (80 KB cap), and `modelRole` appends it when the job
 payload carries `commit` — verification evidence now points at the real
-change. Next action: step 4 (replay) or the PR/merge step (Q21).
+change. The Hub records each worktree as a `WorkspaceReady` event and keeps
+it after a failure — the failed job's error and the `HumanAsked` text name
+the path to inspect. Next action: step 4 (replay) or the PR/merge step (Q21).
 `chief-of-staff-prompt-draft.md` needs user review.
 
 Deferred 2026-12-27: automatic retry of a *failed* job result (a lost claim

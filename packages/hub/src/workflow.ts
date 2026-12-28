@@ -47,6 +47,8 @@ export const storyState = z.strictObject({
   plan: z.string().nullable(),
   /** The commit the developer produced. States saved before this field existed have none. */
   commit: z.string().nullable().default(null),
+  /** The worktree the Hub checked out for development. Kept after a failure so the change can be inspected. */
+  worktree: z.string().nullable().default(null),
   /** Why the plan was last sent back. */
   lastReview: z.array(z.string()).nullable(),
   /** Why the change was last rejected. */
@@ -69,6 +71,7 @@ export const initialState: StoryState = {
   criteria: [],
   plan: null,
   commit: null,
+  worktree: null,
   lastReview: null,
   findings: null,
 };
@@ -95,6 +98,7 @@ export const eventPayloads = {
     configHash: z.string(),
   }),
   JobReleased: z.strictObject({ jobId, stage: workStage, attempt, dead: z.boolean() }),
+  WorkspaceReady: z.strictObject({ jobId, stage: workStage, path: z.string().min(1) }),
   ModelJobContext: z.strictObject({ jobId, stage: workStage, attempt, ...modelContext.shape }),
   JobFinished: z.strictObject({ jobId, stage: workStage, attempt, outcome: jobOutcome }),
   HumanAsked: z.strictObject({ reason: askReason, text: z.string(), stage: workStage }),
@@ -124,6 +128,8 @@ export function apply(state: StoryState, { type, sequence, payload }: StoryEvent
       return { ...state, limits: eventPayloads.RunStarted.parse(payload).limits };
     case 'JobQueued':
       return { ...state, openJob: eventPayloads.JobQueued.parse(payload).jobId };
+    case 'WorkspaceReady':
+      return { ...state, worktree: eventPayloads.WorkspaceReady.parse(payload).path };
     case 'JobClaimed':
     case 'ModelJobContext':
     case 'RunFinished':

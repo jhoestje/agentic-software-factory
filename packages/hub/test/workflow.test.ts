@@ -119,6 +119,16 @@ describe('other events', () => {
     expect(() => step(at('triage'), 'Mystery', {})).toThrow('Unknown story event');
     expect(() => step(at('triage'), 'HumanAnswered', { sequence: 1, answer: 'x' })).toThrow('no open question');
   });
+
+  it('remembers the worktree the Hub checked out for the development job', () => {
+    const { after, action } = step(at('development'), 'WorkspaceReady', {
+      jobId: 1,
+      stage: 'development',
+      path: '/w/job-1',
+    });
+    expect(after.worktree).toBe('/w/job-1');
+    expect(action).toEqual({ kind: 'none' });
+  });
 });
 
 describe('results the Hub refuses', () => {

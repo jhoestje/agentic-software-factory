@@ -112,6 +112,16 @@ describe('history of a job', () => {
     expect(claim(sessionId)).toMatchObject({ id: 2, payload: { answers: [{ answer: 'Try again' }] } });
   });
 
+  it('links the worktree to a failed job so the change can be inspected', () => {
+    const sessionId = register();
+    const { id, attempt } = claim(sessionId);
+    store.recordWorkspace(id, { sessionId, attempt }, '/w/job-1');
+    expect(lastEvent()).toMatchObject({ type: 'WorkspaceReady', payload: { jobId: id, path: '/w/job-1' } });
+    const failed = store.report(id, { sessionId, attempt, outcome: { state: 'failed', error: 'boom' } });
+    expect(failed.error).toContain('worktree kept at /w/job-1');
+    expect(store.getStory(storyId).question?.text).toContain('/w/job-1');
+  });
+
   it('leaves jobs outside a story alone', () => {
     const { id } = store.enqueue({ role: 'echo', type: 'ping', payload: 1 });
     const before = history();

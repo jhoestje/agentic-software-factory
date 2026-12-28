@@ -28,9 +28,11 @@
 - `packages/hub/src/repos.ts` keeps a bare clone per allowed repository and
   serves snapshots over `GET /repos/:owner/:name/context` and commit diffs
   over `GET /repos/:owner/:name/commits/:sha`. For a development
-  job it also creates a detached worktree (`POST /jobs/:id/workspace`) and
-  pins the job's commit under `refs/factory/`
-  (`POST /jobs/:id/workspace/commit`) so the verifier can check it later.
+  job it also creates a detached worktree (`POST /jobs/:id/workspace`,
+  recorded as a `WorkspaceReady` event) and pins the job's commit under
+  `refs/factory/` (`POST /jobs/:id/workspace/commit`) so the verifier can
+  check it later. Worktrees are never deleted; a failed job's error names
+  the worktree to inspect.
   The token reaches git only as a per-call `http.extraHeader`; it never lands
   in a config, a remote URL, a log or an agent.
 - `agents/<role>`: versioned harness folders (`harness.yaml`, `instructions.md`,
