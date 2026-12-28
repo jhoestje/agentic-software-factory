@@ -13,6 +13,13 @@ export const projectConfig = z.strictObject({
   protected: z.array(z.string()).default([]),
   /** Conventions the model should follow, shown in its prompt. */
   rules: z.array(z.string()).default([]),
+  /**
+   * How many tool calls one development job may make before the Hub gives up
+   * on it. The loop ends early when the job finishes or asks, so this is a
+   * thrash guard, not a budget to spend: a model that cannot reach a passing
+   * verify in this many moves is stuck, not unlucky. Default 60.
+   */
+  turns: z.number().int().min(5).max(500).default(60),
 });
 export type ProjectConfig = z.infer<typeof projectConfig>;
 

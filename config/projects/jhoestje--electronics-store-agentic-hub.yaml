@@ -13,3 +13,8 @@ protected:
 rules:
   - Keep changes small and covered by tests.
   - Do not add dependencies without a reason stated in the summary.
+# How many tool calls one development job may make. It is a thrash guard, not
+# a budget: the loop ends early on finish or a question, so hitting it means
+# the model never landed a passing verify. Read the story's ModelJobContext
+# events before raising it. 5-500, default 60.
+turns: 60

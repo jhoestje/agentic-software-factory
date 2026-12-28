@@ -25,7 +25,7 @@ afterEach(() => {
   rmSync(worktree, { recursive: true, force: true });
 });
 
-const job = (): Job => ({
+const job = (turns = 60): Job => ({
   id: 5,
   storyId: 'story-1',
   role: 'developer',
@@ -40,6 +40,7 @@ const job = (): Job => ({
       commands: ['node check.js', 'git status'],
       protected: ['protected/**', 'package.json'],
       rules: [],
+      turns,
     },
   },
   state: 'claimed',
@@ -86,9 +87,9 @@ const tools = (): JobTools & { contexts: ModelContext[]; pinned: string[] } => {
   };
 };
 
-const run = (provider: Fake, reporter: JobTools) =>
+const run = (provider: Fake, reporter: JobTools, turns?: number) =>
   developerRole(loadHarness(harnessDir), provider, 'test-model', 'no-projects')(
-    job(),
+    job(turns),
     new AbortController().signal,
     reporter,
   );
@@ -140,4 +141,13 @@ it('feeds a model error back instead of failing the job', async () => {
   const result = await run(provider, tools());
   expect(result).toEqual({ outcome: 'question', question: 'q' });
   expect(provider.calls[1]?.at(-1)?.content).toContain('could not be read');
+});
+
+it('stops a job that never finishes after the configured turns', async () => {
+  const provider = fake(
+    { action: 'read', path: 'check.js' },
+    { action: 'read', path: 'check.js' },
+    { action: 'read', path: 'check.js' },
+  );
+  await expect(run(provider, tools(), 5)).rejects.toThrow('made 5 moves without finishing');
 });

@@ -11,7 +11,6 @@ import { globToRegExp, loadProject, projectConfig } from './projects.js';
 
 const run = promisify(execFile);
 
-const TURNS = 60;
 const OUTPUT_LIMIT = 8000;
 
 const toolCall = z.discriminatedUnion('action', [
@@ -92,7 +91,7 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
       return full === worktree || full.startsWith(worktree + sep) ? full : undefined;
     };
 
-    for (let turn = 0; turn < TURNS; turn++) {
+    for (let turn = 0; turn < project.turns; turn++) {
       let reply: unknown;
       try {
         reply = await ask();
@@ -170,6 +169,6 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
         }
       }
     }
-    throw new Error(`The developer made ${String(TURNS)} moves without finishing`);
+    throw new Error(`The developer made ${String(project.turns)} moves without finishing`);
   };
 }

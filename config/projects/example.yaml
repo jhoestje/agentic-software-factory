@@ -9,3 +9,11 @@ protected:
   - .github/**
   - AGENTS.md
 rules: []
+# How many tool calls one development job may make. The loop ends early when
+# the job finishes or asks a question, so this is a thrash guard, not a
+# budget: reaching it means the model kept working without ever landing a
+# passing verify — usually because verify can't pass in the worktree, the
+# task is bigger than the model, or the model ignores tool feedback. Read the
+# story's ModelJobContext events to see which before raising it. 5-500,
+# default 60.
+turns: 60
