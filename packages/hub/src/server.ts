@@ -30,6 +30,7 @@ const repos =
   intakeConfig &&
   new RepoStore({
     dir: resolve(dirname(databasePath), 'repos'),
+    worktrees: process.env.HUB_WORKTREES ? resolve(process.env.HUB_WORKTREES) : undefined,
     allowed: () => intakeConfig.current.repositories,
     token,
   });
@@ -48,7 +49,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => 
 const address = await app.listen({ host: '127.0.0.1', port: Number(process.env.HUB_PORT ?? 4100) });
 console.log(`Hub listening on ${address}, database ${databasePath}, limits ${limitsPath}`);
 if (intake) {
-  console.log(`Pulling stories from GitHub with ${intakePath}`);
+  console.log(`Pulling stories from GitHub with ${intakePath}, worktrees in ${process.env.HUB_WORKTREES ?? resolve(dirname(databasePath), 'repos', 'worktrees')}`);
   void intake.start();
 } else {
   console.log(`Not pulling stories from GitHub: ${intakeConfig ? 'HUB_GITHUB_TOKEN is not set' : `${intakePath} does not exist`}`);

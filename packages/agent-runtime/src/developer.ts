@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import type { ChatMessage, ModelProvider } from '@factory/model-provider';
+import { type ChatMessage, ModelError, type ModelProvider } from '@factory/model-provider';
 import type { Job, ModelContext, WorkspaceView } from '@factory/shared';
 import { z } from 'zod';
 import type { JobTools } from './agent.js';
@@ -93,7 +93,15 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
     };
 
     for (let turn = 0; turn < TURNS; turn++) {
-      const reply = await ask();
+      let reply: unknown;
+      try {
+        reply = await ask();
+      } catch (error) {
+        if (!(error instanceof ModelError)) throw error;
+        await tools.reportContext({ model, messages, reply: `error: ${error.message}` });
+        say(`Your reply could not be read: ${error.message}\nAnswer with exactly one JSON tool call.`);
+        continue;
+      }
       messages.push({ role: 'assistant', content: JSON.stringify(reply) });
       await tools.reportContext({ model, messages, reply: reply as ModelContext['reply'] });
 

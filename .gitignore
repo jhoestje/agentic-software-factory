@@ -162,3 +162,6 @@ vite.config.ts.timestamp-*
 
 # Local secrets
 config/secrets.json
+
+# Hub runtime data: database, repository clones and job worktrees
+data/

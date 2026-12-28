@@ -16,7 +16,7 @@ export interface ModelProvider {
 export class ModelError extends Error {}
 
 const response = z.object({
-  message: z.object({ content: z.string() }),
+  message: z.object({ content: z.string(), thinking: z.string().optional() }),
   done: z.literal(true).optional(),
 });
 
@@ -49,7 +49,9 @@ export class OllamaModelProvider implements ModelProvider {
     try {
       return JSON.parse(parsed.data.message.content) as unknown;
     } catch {
-      throw new ModelError(`The model did not return JSON: ${parsed.data.message.content.slice(0, 500)}`);
+      const { content, thinking } = parsed.data.message;
+      const detail = content || (thinking ? `only thinking: ${thinking}` : '');
+      throw new ModelError(`The model did not return JSON: ${detail.slice(0, 500)}`);
     }
   }
 }

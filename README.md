@@ -144,6 +144,7 @@ the rules for database, API and UI changes, for people and coding agents alike.
 | `HUB_LIMITS` | `config/policies/limits.yaml` | Workflow limits: how many times work may be sent back before the Hub asks the human. The Hub refuses to start when the file is unusable |
 | `HUB_GITHUB_INTAKE` | `config/intake/github.yaml` | Which GitHub issues become stories. Without this file nothing is pulled |
 | `HUB_GITHUB_TOKEN` | none | Token that can read the GitHub project and its issues |
+| `HUB_WORKTREES` | `data/repos/worktrees` | Where the per-job worktrees the Hub checks out live. Put them outside this folder if you do not want them in sync tools or backups |
 
 Each agent has a JSON file, such as
 [`config/agents/echo-local.json`](config/agents/echo-local.json):

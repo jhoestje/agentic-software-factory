@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { developerRole, loadHarness, type JobTools } from '@factory/agent-runtime';
-import type { ChatMessage, ModelProvider } from '@factory/model-provider';
+import { type ChatMessage, ModelError, type ModelProvider } from '@factory/model-provider';
 import type { Job, ModelContext } from '@factory/shared';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
@@ -62,7 +62,8 @@ const fake = (...replies: unknown[]): Fake => {
     calls,
     structured: (_model, messages) => {
       calls.push(messages.map((message) => ({ ...message })));
-      return Promise.resolve(replies.shift());
+      const next = replies.shift();
+      return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
     },
   };
 };
@@ -132,4 +133,11 @@ it('sends a correction when the reply is not a tool call', async () => {
   const provider = fake({ nonsense: true }, { action: 'question', question: 'q' });
   await run(provider, tools());
   expect(provider.calls[1]?.at(-1)?.content).toContain('Not a tool call');
+});
+
+it('feeds a model error back instead of failing the job', async () => {
+  const provider = fake(new ModelError('The model did not return JSON: '), { action: 'question', question: 'q' });
+  const result = await run(provider, tools());
+  expect(result).toEqual({ outcome: 'question', question: 'q' });
+  expect(provider.calls[1]?.at(-1)?.content).toContain('could not be read');
 });

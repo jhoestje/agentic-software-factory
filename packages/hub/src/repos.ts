@@ -20,6 +20,8 @@ const maxDiffBytes = 80_000;
 export interface RepoOptions {
   /** Folder that holds the bare clones. */
   readonly dir: string;
+  /** Where the per-job worktrees live. Default `<dir>/worktrees`. */
+  readonly worktrees?: string | undefined;
   /** The repositories the factory may read; read again on every call. */
   readonly allowed: () => readonly string[];
   /** Token for private repositories. Passed to git per call, never written into a config or remote. */
@@ -88,7 +90,7 @@ export class RepoStore {
   async workspace(jobId: number, name: string): Promise<WorkspaceView> {
     const dir = await this.#cloneOf(name);
     const sha = (await this.#git(dir, 'rev-parse', 'HEAD')).trim();
-    const path = join(this.#options.dir, 'worktrees', `job-${String(jobId)}`);
+    const path = join(this.#options.worktrees ?? join(this.#options.dir, 'worktrees'), `job-${String(jobId)}`);
     if (!existsSync(path)) await this.#git(dir, 'worktree', 'add', '--detach', path, sha);
     return { path, repository: name, sha };
   }
