@@ -95,6 +95,15 @@ it after a failure — the failed job's error and the `HumanAsked` text name
 the path to inspect. Next action: step 4 (replay) or the PR/merge step (Q21).
 `chief-of-staff-prompt-draft.md` needs user review.
 
+Deferred 2026-12-27: a link per pipeline step in the story view (part of the
+stories UI, step 5). Each stage's job links to its own page: in-progress
+steps get a live console view like an Azure DevOps build log — the agent's
+turns and tool results as `ModelJobContext` events arrive; done steps show
+the outcome — result, error, model messages, worktree path for development
+jobs, commit/diff link for verification. The data already exists: queue rows
+for status, `story_events` for the live tail, `ModelJobContext` per turn. An
+explainer view ("what happened on story X") can sit on the same events.
+
 Deferred 2026-12-27: automatic retry of a *failed* job result (a lost claim
 already retries via `crash_retries`; a reported failure asks the human at
 once). Design agreed in outline: a `failures` counter in the story state,
