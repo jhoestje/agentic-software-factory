@@ -122,6 +122,11 @@ export function buildApp(
   });
 
   const repoParams = z.object({ owner: z.string(), name: z.string() });
+  app.get('/repos/:owner/:name/commits/:sha', (request) => {
+    if (!repos) throw new StoreError(404, 'No repositories are set up');
+    const { owner, name, sha } = repoParams.extend({ sha: z.string() }).parse(request.params);
+    return repos.change(`${owner}/${name}`, sha);
+  });
   app.get('/repos/:owner/:name/context', (request) => {
     if (!repos) throw new StoreError(404, 'No repositories are set up');
     const { owner, name } = repoParams.parse(request.params);

@@ -110,6 +110,15 @@ export const repoContext = z.object({
 });
 export type RepoContext = z.infer<typeof repoContext>;
 
+/** One commit's diff, as the Hub serves it to the verifier. */
+export const commitChange = z.object({
+  sha: z.string(),
+  subject: z.string(),
+  diff: z.string(),
+  truncated: z.boolean(),
+});
+export type CommitChange = z.infer<typeof commitChange>;
+
 export const workspaceRequest = z.strictObject({
   sessionId: z.string().min(1),
   attempt: z.number().int().positive(),

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import type { RepoContext, WorkspaceView } from '@factory/shared';
+import type { CommitChange, RepoContext, WorkspaceView } from '@factory/shared';
 import { StoreError } from './store.js';
 
 const exec = promisify(execFile);
@@ -15,6 +15,7 @@ const priority = [/^agents\.md$/i, /^readme/i, /^package\.json$/, /^(pnpm-worksp
 
 const maxFileBytes = 24_000;
 const maxTotalBytes = 150_000;
+const maxDiffBytes = 80_000;
 
 export interface RepoOptions {
   /** Folder that holds the bare clones. */
@@ -69,6 +70,18 @@ export class RepoStore {
       total += cut.length;
     }
     return { repository: name, sha, branch, tree, files, truncated };
+  }
+
+  /** The diff one commit makes, so the verifier can judge the actual change. */
+  async change(name: string, sha: string): Promise<CommitChange> {
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw new StoreError(400, 'Use the full commit sha');
+    const dir = await this.#cloneOf(name);
+    const kind = (await this.#git(dir, 'cat-file', '-t', sha).catch(() => '')).trim();
+    if (kind !== 'commit') throw new StoreError(404, `${sha} is not a commit of ${name}`);
+    const subject = (await this.#git(dir, 'show', '-s', '--format=%s', sha)).trim();
+    const diff = await this.#git(dir, 'show', '--format=', '--patch', '--stat', sha);
+    const cut = diff.length > maxDiffBytes;
+    return { sha, subject, diff: cut ? `${diff.slice(0, maxDiffBytes)}\n…diff truncated` : diff, truncated: cut };
   }
 
   /** Checks out the current head of the repository into a fresh worktree for a job. Detached: work happens on commits, not branches. */

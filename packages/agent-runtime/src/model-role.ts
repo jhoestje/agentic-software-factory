@@ -5,7 +5,10 @@ import type { RoleHandler } from './agent.js';
 import type { Harness } from './harness.js';
 import type { HubClient } from './hub-client.js';
 
-const withSource = z.object({ source: z.object({ repository: z.string() }).partial().optional() });
+const withSource = z.object({
+  source: z.object({ repository: z.string() }).partial().optional(),
+  commit: z.string().optional(),
+});
 
 /**
  * Answers each job by asking a model inside the role's harness. When the job's
@@ -47,10 +50,17 @@ export function modelRole(harness: Harness, provider: ModelProvider, model: stri
 }
 
 async function repoSection(job: Parameters<RoleHandler>[0], hub: HubClient | undefined): Promise<string> {
-  const repository = withSource.safeParse(job.payload).data?.source?.repository;
+  const payload = withSource.safeParse(job.payload).data;
+  const repository = payload?.source?.repository;
   if (!hub || !repository) return '';
   const { sha, branch, tree, files, truncated } = await hub.repoContext(repository);
   const note = truncated ? ' The snapshot is incomplete; mark what it does not show as assumptions.' : '';
   const contents = files.map(({ path, content }) => `=== ${path} ===\n${content}`).join('\n\n');
-  return `\n\nRepository ${repository} at ${sha.slice(0, 10)} (${branch}).${note}\n${tree.join('\n')}\n\n${contents}`;
+  let section = `\n\nRepository ${repository} at ${sha.slice(0, 10)} (${branch}).${note}\n${tree.join('\n')}\n\n${contents}`;
+  if (payload.commit) {
+    const change = await hub.commitChange(repository, payload.commit);
+    const cut = change.truncated ? ' The diff is cut short.' : '';
+    section += `\n\nChange under review: commit ${change.sha} "${change.subject}".${cut}\n${change.diff}`;
+  }
+  return section;
 }

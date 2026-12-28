@@ -87,6 +87,20 @@ describe('RepoStore', () => {
     expect(git(clone, 'rev-parse', 'refs/factory/jobs/7')).toBe(sha);
     await expect(repos.pin(7, 'chef/tasks', '0'.repeat(40))).rejects.toThrow('not a commit');
   });
+
+  it('serves the diff of a commit, and only of a commit', async () => {
+    writeFileSync(join(source, 'src', 'app.ts'), 'export const x = 2;');
+    git(source, 'add', '-A');
+    git(source, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-m', 'bump x');
+    const sha = git(source, 'rev-parse', 'HEAD');
+    const change = await repos.change('chef/tasks', sha);
+    expect(change.subject).toBe('bump x');
+    expect(change.diff).toContain('export const x = 2;');
+    expect(change.truncated).toBe(false);
+    await expect(repos.change('chef/tasks', '0'.repeat(40))).rejects.toThrow('not a commit');
+    await expect(repos.change('chef/tasks', 'abc')).rejects.toThrow('full commit sha');
+    await expect(repos.change('chef/other', sha)).rejects.toThrow('not in the list');
+  });
 });
 
 describe('the route', () => {

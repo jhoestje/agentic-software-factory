@@ -86,8 +86,11 @@ commit under `refs/factory/jobs/<id>` (`RepoStore.pin`) so a fetch prune
 can't drop it; the commit rides the story state into the verification job's
 payload. `config/projects/<owner>--<repo>.yaml` sets the allowed commands,
 protected paths and the mandatory verify gate before `finish`. Commands run
-in the agent process for now — the container (Q32) is still ahead. Next
-action: step 4 (replay) or the PR/merge step (Q21).
+in the agent process for now — the container (Q32) is still ahead. The
+verifier then got the missing eye: `GET /repos/:owner/:name/commits/:sha`
+serves a commit's diff (80 KB cap), and `modelRole` appends it when the job
+payload carries `commit` — verification evidence now points at the real
+change. Next action: step 4 (replay) or the PR/merge step (Q21).
 `chief-of-staff-prompt-draft.md` needs user review.
 
 Agreed 2026-12-24: human merges for now, as a replaceable step (plan Q21). The

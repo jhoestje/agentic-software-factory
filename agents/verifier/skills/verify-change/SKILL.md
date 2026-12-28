@@ -7,13 +7,15 @@ description: Decide whether a change satisfies each acceptance criterion, with e
 
 Goal: a pass means proven, not plausible.
 
-1. You need real evidence per criterion: the code change, test results, verify
-   output. The job payload carries the story and plan; it does not yet carry
-   the change itself.
-2. If the evidence is not in the job, do not guess: return a question asking
-   for exactly what you need.
-3. If evidence is present, write one check per criterion: `criterion` is its
-   number from 1, `passed` is honest, `evidence` points at what proves it.
-4. `pass` requires every criterion checked and every check passed. `reject`
+1. The job names the commit the developer produced; its diff follows the
+   repository snapshot. Read the diff before judging anything.
+2. Write one check per criterion: `criterion` is its number from 1, `passed`
+   is honest, `evidence` points at what proves it — a file or hunk in the
+   diff, or the absence of a needed change.
+3. `pass` requires every criterion checked and every check passed. `reject`
    requires at least one finding saying what to fix; findings go back to the
    developer, so make them actionable.
+4. You see the change but cannot run it. When a criterion can only be proven
+   by behavior the diff cannot show — a UI state, a live response — ask for
+   that evidence with a question instead of guessing. Never pass on the plan
+   or summary alone.

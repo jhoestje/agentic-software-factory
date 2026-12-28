@@ -8,6 +8,8 @@ import {
   type ModelContext,
   type RegisterRequest,
   type RegisterResponse,
+  type CommitChange,
+  commitChange,
   type RepoContext,
   repoContext,
   registerResponse,
@@ -49,6 +51,10 @@ export class HubClient {
 
   async repoContext(ownerName: string): Promise<RepoContext> {
     return repoContext.parse(await this.#get(`/repos/${ownerName}/context`, 130_000));
+  }
+
+  async commitChange(ownerName: string, sha: string): Promise<CommitChange> {
+    return commitChange.parse(await this.#get(`/repos/${ownerName}/commits/${sha}`));
   }
 
   async createWorkspace(sessionId: string, { jobId, attempt }: ClaimRef): Promise<WorkspaceView> {

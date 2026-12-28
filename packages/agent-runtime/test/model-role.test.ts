@@ -134,6 +134,36 @@ it('adds the repository snapshot to the prompt when the story names one', async 
   expect(message).toContain('=== src/app.ts ===');
 });
 
+it('adds the commit diff when the job carries the change under review', async () => {
+  const snapshot: RepoContext = {
+    repository: 'chef/tasks',
+    sha: '0123456789abcdef',
+    branch: 'main',
+    tree: ['src/app.ts'],
+    files: [],
+    truncated: false,
+  };
+  const commit = 'f'.repeat(40);
+  const hub = {
+    repoContext: () => Promise.resolve(snapshot),
+    commitChange: (name: string, sha: string) =>
+      sha === commit
+        ? Promise.resolve({ sha, subject: 'add the thing', diff: '+const thing = 1;', truncated: false })
+        : Promise.reject(new Error('no')),
+  } as unknown as HubClient;
+  const jobWithCommit = job('verification', {
+    title: 'T', description: 'D', criteria: ['x'], plan: 'P',
+    source: { repository: 'chef/tasks' }, commit,
+  });
+  const provider = fake({ outcome: 'pass', findings: [], checks: [{ criterion: 1, passed: true, evidence: 'diff' }] });
+  await modelRole(loadHarness(harnessDir), provider, 'm', hub)(
+    jobWithCommit, new AbortController().signal, tools(),
+  );
+  const message = provider.calls[0]?.messages[1]?.content;
+  expect(message).toContain(`commit ${commit} "add the thing"`);
+  expect(message).toContain('+const thing = 1;');
+});
+
 it('needs a model for model-backed roles, and knows echo', () => {
   expect(() => roleHandler('chief-of-staff')).toThrow('needs "model"');
   expect(() => roleHandler('architect')).toThrow('needs "model"');

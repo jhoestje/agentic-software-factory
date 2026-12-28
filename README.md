@@ -199,9 +199,10 @@ The verifier is the independent check and works two job types:
 
 - `plan-review`: approves the plan or sends it back with reasons — every
   criterion must map to concrete steps and tests.
-- `verification`: judges the finished change against every criterion. It can
-  see the repository but not the change or a running app yet, so today it asks
-  for evidence instead of passing on the plan alone.
+- `verification`: judges the finished change against every criterion. It sees
+  the repository snapshot plus the diff of the commit the developer produced,
+  so `evidence` on each check must point at the actual change. What a diff
+  cannot prove — a UI state, a live response — still goes back as a question.
 
 ```sh
 pnpm agent config/agents/verifier-local.json
@@ -259,6 +260,7 @@ it must stop when its abort signal fires.
 | POST | `/jobs/:id/workspace` | Create the job's worktree (development jobs only) |
 | POST | `/jobs/:id/workspace/commit` | Pin the commit a development job produced |
 | GET | `/repos/:owner/:name/context` | Read-only snapshot of an allowed repository: file list and contents |
+| GET | `/repos/:owner/:name/commits/:sha` | The diff one commit makes |
 | POST | `/jobs/:id/report` | Record `done` or `failed` |
 | GET | `/stories` | Stories, their stage and whether they need the human |
 | POST | `/stories` | Submit a story (title, description, optional criteria) and queue its first job |
