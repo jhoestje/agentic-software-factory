@@ -19,7 +19,7 @@ export const intakeSchema = z.strictObject({
   /** The repositories the factory may work on. Issues from any other repository are skipped. */
   repositories: z.array(z.string().regex(/^[\w.-]+\/[\w.-]+$/, 'use owner/name')).min(1),
   /**
-   * Names this hub in the question/answer comment tags (`#sf-q<seq>-<hub>`), so several
+   * Names this hub in the question/answer comment tags (`#sf-ask-<seq>-<hub>`), so several
    * hubs on the same repository can be told apart. Defaults to the machine's hostname.
    * Changing it strands open questions — earlier comments keep their old tag.
    */
@@ -121,15 +121,17 @@ interface Comment {
   html_url: string;
 }
 
-/** Tags carry the hub id — `#sf-q11-john-pc` — so answers never reach the wrong hub. */
-const questionTag = (sequence: number, hub: string) => `#sf-q${String(sequence)}-${hub}`;
-const answerTag = (sequence: number, hub: string) => `#sf-a${String(sequence)}-${hub}`;
-const pickedTag = (sequence: number, hub: string) => `#sf-p${String(sequence)}-${hub}`;
+/** Tags carry the hub id — `#sf-ask-11-john-pc` — so answers never reach the wrong hub. */
+const questionTag = (sequence: number, hub: string) => `#sf-ask-${String(sequence)}-${hub}`;
+const answerTag = (sequence: number, hub: string) => `#sf-reply-${String(sequence)}-${hub}`;
+// Questions posted before the tags got words asked for `#sf-a<seq>-<hub>` replies — keep matching them.
+const legacyAnswerTag = (sequence: number, hub: string) => `#sf-a${String(sequence)}-${hub}`;
+const pickedTag = (sequence: number, hub: string) => `#sf-got-${String(sequence)}-${hub}`;
 
 /**
  * Pulls ready issues from a GitHub project and submits each one once as a story.
  * The only write to GitHub is issue comments: a story's open question is posted
- * once, and replies tagged `#sf-a<sequence>` answer it.
+ * once, and replies tagged `#sf-reply-<sequence>` answer it.
  */
 export class GitHubIntake {
   readonly #options: IntakeOptions;
@@ -210,7 +212,7 @@ export class GitHubIntake {
     const { store } = this.#options;
     for (const { storyId, question, repository, number } of store.askingStories()) {
       try {
-        const tag = answerTag(question.sequence, this.id);
+        const tags = [answerTag(question.sequence, this.id), legacyAnswerTag(question.sequence, this.id)];
         const path = `/repos/${repository}/issues/${String(number)}/comments`;
         const posted = store
           .getStory(storyId)
@@ -225,7 +227,7 @@ export class GitHubIntake {
               '',
               question.text,
               '',
-              `Reply to this issue with a comment starting \`${tag}\` followed by your answer.`,
+              `Reply to this issue with a comment starting \`${tags[0]}\` followed by your answer — it may span several lines.`,
             ].join('\n'),
           });
           store.recordQuestionPosted(storyId, question.sequence, url);
@@ -234,7 +236,8 @@ export class GitHubIntake {
         for (const reply of await this.#rest<Comment[]>('GET', `${path}?per_page=100`)) {
           const body = reply.body?.trimStart();
           // The comment must start with the tag — the question comment mentions it mid-text.
-          if (!body?.startsWith(tag)) continue;
+          const tag = tags.find((candidate) => body?.startsWith(candidate));
+          if (!body || !tag) continue;
           const answer = body.slice(tag.length).trim();
           if (!answer) continue;
           try {

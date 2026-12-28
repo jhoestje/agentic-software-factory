@@ -230,7 +230,7 @@ describe('questions on the issue', () => {
     pages = [[]];
     await intake.pull();
     expect(posted).toHaveLength(1);
-    expect(posted[0]?.body).toContain(`#sf-q${String(sequence)}-test-hub`);
+    expect(posted[0]?.body).toContain(`#sf-ask-${String(sequence)}-test-hub`);
     expect(posted[0]?.body).toContain('hub `test-hub`');
     expect(posted[0]?.body).toContain('Which file is the homepage?');
     expect(store.getStory(storyId).events).toContainEqual(
@@ -241,14 +241,14 @@ describe('questions on the issue', () => {
     expect(posted).toHaveLength(1);
 
     comments.push({
-      body: `#sf-a${String(sequence)}-test-hub it is src/pages/index.tsx`,
+      body: `#sf-reply-${String(sequence)}-test-hub it is\nsrc/pages/index.tsx`,
       html_url: 'https://github.com/chef/tasks/issues/7#issuecomment-9',
     });
     await intake.pull();
     expect(store.getStory(storyId).events).toContainEqual(
-      expect.objectContaining({ type: 'HumanAnswered', payload: { sequence, answer: 'it is src/pages/index.tsx' } }),
+      expect.objectContaining({ type: 'HumanAnswered', payload: { sequence, answer: 'it is\nsrc/pages/index.tsx' } }),
     );
-    expect(posted.at(-1)?.body).toContain(`#sf-p${String(sequence)}-test-hub`);
+    expect(posted.at(-1)?.body).toContain(`#sf-got-${String(sequence)}-test-hub`);
     expect(store.listJobs('pending')).toMatchObject([{ type: 'triage' }]);
   });
 
@@ -267,13 +267,20 @@ describe('questions on the issue', () => {
 
     comments = [
       { body: 'no tag here', html_url: 'u1' },
-      { body: `#sf-a${String(sequence)}-test-hub`, html_url: 'u2' },
-      { body: `#sf-a${String(sequence + 100)}-test-hub wrong sequence`, html_url: 'u3' },
-      { body: `#sf-a${String(sequence)}-other-hub another hub's answer`, html_url: 'u4' },
+      { body: `#sf-reply-${String(sequence)}-test-hub`, html_url: 'u2' },
+      { body: `#sf-reply-${String(sequence + 100)}-test-hub wrong sequence`, html_url: 'u3' },
+      { body: `#sf-reply-${String(sequence)}-other-hub another hub's answer`, html_url: 'u4' },
     ];
     pages = [[]];
     await intake.pull();
     expect(store.getStory(storyId).story.needsHuman).toBe(true);
+
+    // Questions posted before the tag rename ask for `#sf-a<seq>-<hub>` — still honored.
+    comments.push({ body: `#sf-a${String(sequence)}-test-hub legacy tag`, html_url: 'u5' });
+    await intake.pull();
+    expect(store.getStory(storyId).events).toContainEqual(
+      expect.objectContaining({ type: 'HumanAnswered', payload: { sequence, answer: 'legacy tag' } }),
+    );
   });
 });
 

@@ -14,7 +14,7 @@ repositories:
   - jhoestje/electronics-store-agentic-hub
 
 # Names this hub in the question/answer comment tags on issues
-# (#sf-q<seq>-<hub>). Defaults to the machine's hostname.
+# (#sf-ask-<seq>-<hub>). Defaults to the machine's hostname.
 # hub_id: my-hub
 
 # How often to look, in seconds; at least 30.

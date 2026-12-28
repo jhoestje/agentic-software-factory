@@ -16,7 +16,7 @@ repositories:
   - your-name/your-repository
 
 # Names this hub in the question/answer comment tags on issues
-# (#sf-q<seq>-<hub>), so several hubs on the same repository can be told apart.
+# (#sf-ask-<seq>-<hub>), so several hubs on the same repository can be told apart.
 # Defaults to the machine's hostname. Changing it strands open questions —
 # earlier comments keep their old tag.
 # hub_id: my-hub
