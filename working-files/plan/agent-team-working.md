@@ -52,7 +52,20 @@ Requested 2026-12-26 and decided the same day (plan Q46-Q48): the hub polls a
 private GitHub project board and pulls the stories that sit in a configurable
 ready column and carry configurable labels. Import once, criteria start empty
 (triage fills them), pull-only, poller built after step 3. Step 3 is
-done, so the next action is the poller or step 4 (replay).
+done, and so is
+the poller (needs the user's `config/intake/github.yaml` and token, not yet
+tried on the real board). GitHub does not allow read-only fine-grained tokens
+for projects owned by a personal account; see `README.md`.
+
+Built 2026-12-27: the chief of staff. `agents/chief-of-staff/` is its harness
+(instructions + triage-story skill + triage-complete check joined into the
+system prompt); `packages/agent-runtime/src/model-role.ts` runs a job through
+`ModelProvider` (Ollama in `packages/providers`), with one correction try for
+a reply that fails the stage schema. What the model saw and returned is a
+`ModelJobContext` story event via `POST /jobs/:id/context`. Verified live with
+qwen3:0.6b (story moved triage → planning); the shipped config uses
+gpt-oss:20b, which the user still needs to pull. Next action: step 4 (replay)
+or the architect harness; `chief-of-staff-prompt-draft.md` needs user review.
 
 Agreed 2026-12-24: human merges for now, as a replaceable step (plan Q21). The
 supplied prompt, `verify.py` and `chief_of_staff_workflow.png` show autopilot

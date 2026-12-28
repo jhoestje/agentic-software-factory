@@ -1,9 +1,15 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { ClaimRef, Job, JobOutcome, RegisterRequest, RegisterResponse } from '@factory/shared';
+import type { ClaimRef, Job, JobOutcome, ModelContext, RegisterRequest, RegisterResponse } from '@factory/shared';
 import { HubClient, HubRefusedError, HubUnavailableError } from './hub-client.js';
 
+/** What a role may do besides producing a job's result. */
+export interface JobTools {
+  /** Records what the job sent to a model and its reply, in the story's events. Best effort: a recording failure is logged, not fatal. */
+  readonly reportContext: (context: ModelContext) => Promise<void>;
+}
+
 /** Runs one job and returns its JSON result. It must stop when the signal aborts. */
-export type RoleHandler = (job: Job, signal: AbortSignal) => Promise<Job['result']>;
+export type RoleHandler = (job: Job, signal: AbortSignal, tools: JobTools) => Promise<Job['result']>;
 
 export interface AgentOptions {
   readonly hubUrl: string;
@@ -66,7 +72,7 @@ export async function runAgent(options: AgentOptions): Promise<void> {
         current = { claim, lost };
         log(`Job ${String(job.id)} (${job.type}) started, attempt ${String(job.attempt)}`);
         try {
-          const outcome = await execute(job, cancelled);
+          const outcome = await execute(job, cancelled, sessionId);
           const reported = await untilAvailable(async () => {
             await hub.report(sessionId, claim, outcome);
             return true;
@@ -96,9 +102,18 @@ export async function runAgent(options: AgentOptions): Promise<void> {
     }
   }
 
-  async function execute(job: Job, cancelled: AbortSignal): Promise<JobOutcome> {
+  async function execute(job: Job, cancelled: AbortSignal, sessionId: string): Promise<JobOutcome> {
+    const tools: JobTools = {
+      reportContext: async (context) => {
+        try {
+          await hub.postContext(sessionId, { jobId: job.id, attempt: job.attempt }, context);
+        } catch (error) {
+          log(`The model context of job ${String(job.id)} was not recorded: ${messageOf(error)}`);
+        }
+      },
+    };
     try {
-      return { state: 'done', result: await handler(job, cancelled) };
+      return { state: 'done', result: await handler(job, cancelled, tools) };
     } catch (error) {
       return { state: 'failed', error: messageOf(error) };
     }

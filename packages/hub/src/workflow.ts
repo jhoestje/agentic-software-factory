@@ -2,9 +2,11 @@ import {
   askReason,
   type Job,
   jobOutcome,
+  modelContext,
   stage,
   stageResults,
   storyQuestion,
+  storySource,
   type StoryEvent,
   type VerificationCheck,
   type WorkStage,
@@ -29,6 +31,8 @@ export const storyState = z.strictObject({
   description: z.string(),
   /** The criteria as the human entered them. */
   submittedCriteria: z.array(z.string()),
+  /** Where the story came from. States saved before this field existed have none. */
+  source: storySource.nullable().default(null),
   /** The limits in force when the run started. */
   limits: limitsSchema.nullable(),
   /** The job that is queued or being worked on. */
@@ -53,6 +57,7 @@ export const initialState: StoryState = {
   title: '',
   description: '',
   submittedCriteria: [],
+  source: null,
   limits: null,
   openJob: null,
   question: null,
@@ -70,7 +75,12 @@ const attempt = z.number().int().positive();
 
 /** The payload of each event type. A released shape never changes; new needs mean an optional field or a new type. */
 export const eventPayloads = {
-  StorySubmitted: z.strictObject({ title: z.string(), description: z.string(), criteria: z.array(z.string()) }),
+  StorySubmitted: z.strictObject({
+    title: z.string(),
+    description: z.string(),
+    criteria: z.array(z.string()),
+    source: storySource.optional(),
+  }),
   RunStarted: z.strictObject({ runNumber: z.number().int().positive(), limits: limitsSchema }),
   JobQueued: z.strictObject({ jobId, stage: workStage }),
   JobClaimed: z.strictObject({
@@ -82,6 +92,7 @@ export const eventPayloads = {
     configHash: z.string(),
   }),
   JobReleased: z.strictObject({ jobId, stage: workStage, attempt, dead: z.boolean() }),
+  ModelJobContext: z.strictObject({ jobId, stage: workStage, attempt, ...modelContext.shape }),
   JobFinished: z.strictObject({ jobId, stage: workStage, attempt, outcome: jobOutcome }),
   HumanAsked: z.strictObject({ reason: askReason, text: z.string(), stage: workStage }),
   HumanAnswered: z.strictObject({ sequence: z.number().int().positive(), answer: z.string() }),
@@ -103,14 +114,15 @@ export type WorkflowAction =
 export function apply(state: StoryState, { type, sequence, payload }: StoryEvent): StoryState {
   switch (type as EventType) {
     case 'StorySubmitted': {
-      const { title, description, criteria } = eventPayloads.StorySubmitted.parse(payload);
-      return { ...state, title, description, submittedCriteria: criteria };
+      const { title, description, criteria, source = null } = eventPayloads.StorySubmitted.parse(payload);
+      return { ...state, title, description, submittedCriteria: criteria, source };
     }
     case 'RunStarted':
       return { ...state, limits: eventPayloads.RunStarted.parse(payload).limits };
     case 'JobQueued':
       return { ...state, openJob: eventPayloads.JobQueued.parse(payload).jobId };
     case 'JobClaimed':
+    case 'ModelJobContext':
     case 'RunFinished':
       return state;
     case 'JobReleased':
@@ -240,8 +252,8 @@ function provesAll(criteria: readonly string[], checks: readonly VerificationChe
 
 /** The payload of a stage's job: only what its role needs. */
 export function jobPayload(state: StoryState, target: WorkStage): Job['payload'] {
-  const { title, description, answers, criteria, plan, lastReview, findings } = state;
-  const base = { title, description, answers };
+  const { title, description, source, answers, criteria, plan, lastReview, findings } = state;
+  const base = { title, description, answers, ...(source && { source }) };
   switch (target) {
     case 'triage':
       return { ...base, criteria: state.submittedCriteria };

@@ -1,0 +1,13 @@
+# Chief of staff harness (v1): system prompt, skills and declared access.
+# The runtime enforces access; this file declares it.
+role: chief-of-staff
+version: 1
+instructions: instructions.md
+skills: [triage-story]
+policies: [routing]
+checks: [triage-complete]
+access:
+  story: read
+  repository: read
+  commands: none
+  network: none

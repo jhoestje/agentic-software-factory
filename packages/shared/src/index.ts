@@ -90,3 +90,18 @@ export const reportRequest = z.strictObject({
   outcome: jobOutcome,
 });
 export type ReportRequest = z.infer<typeof reportRequest>;
+
+/** What an agent sent a model for one job, and the model's reply. Recorded in the story's events. */
+export const modelContext = z.strictObject({
+  model: z.string().min(1),
+  messages: z.array(z.strictObject({ role: z.string(), content: z.string() })),
+  reply: z.json(),
+});
+export type ModelContext = z.infer<typeof modelContext>;
+
+export const jobContextRequest = z.strictObject({
+  sessionId: z.string().min(1),
+  attempt: z.number().int().positive(),
+  context: modelContext,
+});
+export type JobContextRequest = z.infer<typeof jobContextRequest>;

@@ -52,6 +52,7 @@ describe('submitting a story', () => {
       criteria: ['rows are escaped', 'an empty story exports a header'],
       stage: 'triage',
       needsHuman: false,
+      source: null,
       createdAt: 10_000,
     });
     expect(story.id).toBeTruthy();

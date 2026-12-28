@@ -13,8 +13,18 @@
   `src/story-log.ts` holds the SQL. `HubStore` owns every transaction and records
   all story events through `#record`. Never change the meaning of a released event
   or a stored story state field; add an optional field or a new event type.
+- GitHub intake: `src/github-intake.ts` in the Hub reads the project and submits
+  stories. It must never write to GitHub, and the token must never reach a log, an
+  event, an API response or an agent.
 - `packages/agent-runtime`: `src/agent.ts` is the register/claim/report loop,
-  `src/handlers.ts` maps a role to the code that does its work.
+  `src/roles.ts` maps a role to the code that does its work. `src/harness.ts`
+  loads a role's `agents/<role>` folder and `src/model-role.ts` runs it through
+  a `ModelProvider`.
+- `packages/providers`: the `ModelProvider` interface and its Ollama
+  implementation. Providers turn messages into JSON that matches a schema.
+- `agents/<role>`: versioned harness folders (`harness.yaml`, `instructions.md`,
+  `skills/`, `checks/`). Access declared in a harness is a promise, not an
+  enforcement; the runtime and Hub enforce what a job can do.
 - `packages/web`: React UI, served by the Hub from `packages/web/dist`. `src/hub.ts`
   holds all calls to the Hub. A new API path must also go in the dev proxy in
   `vite.config.js`.

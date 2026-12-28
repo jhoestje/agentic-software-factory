@@ -1,0 +1,259 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { buildApp, GitHubIntake, HubStore, type IntakeConfig, IntakeWatcher, intakeSchema, type Limits } from '@factory/hub';
+import type { IntakePull, IntakeStatus } from '@factory/shared';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+const limits: Limits = {
+  plan_reworks: 2,
+  verifier_rejections: 2,
+  crash_retries: 2,
+  developer_attempts: 5,
+  plan_reworks_with_two_architects: 1,
+};
+const config = intakeSchema.parse({
+  project: 'https://github.com/users/chef/projects/3',
+  ready_column: 'Ready',
+  labels: ['factory'],
+  repositories: ['chef/tasks'],
+});
+
+interface GraphRequest {
+  query: string;
+  variables: { login: string; number: number; field: string; after: string | null };
+}
+
+const issue = (number: number, changes: object = {}) => ({
+  id: `I_${String(number)}`,
+  number,
+  title: `Issue ${String(number)}`,
+  body: 'Please  add\r\na filter',
+  url: `https://github.com/chef/tasks/issues/${String(number)}`,
+  state: 'OPEN',
+  repository: { nameWithOwner: 'chef/tasks' },
+  labels: { nodes: [{ name: 'factory' }, { name: 'extra' }] },
+  ...changes,
+});
+const item = (content: object | null, changes: object = {}) => ({
+  type: 'ISSUE',
+  isArchived: false,
+  column: { name: 'Ready' },
+  content,
+  ...changes,
+});
+
+let pages: object[][];
+let reply: { status: number; body: object } | undefined;
+let requests: (GraphRequest & { authorization: string | undefined })[];
+let github: Server;
+let directory: string;
+let store: HubStore;
+let settings: { current: IntakeConfig };
+let logged: string[];
+
+const open = () => {
+  store = new HubStore(join(directory, 'hub.sqlite'));
+};
+const createIntake = () =>
+  new GitHubIntake({
+    store,
+    limits: { current: limits },
+    config: settings,
+    token: 'secret-token',
+    apiUrl: `http://127.0.0.1:${String((github.address() as AddressInfo).port)}`,
+    log: (message) => logged.push(message),
+  });
+
+beforeEach(async () => {
+  pages = [[]];
+  reply = undefined;
+  requests = [];
+  logged = [];
+  settings = { current: config };
+  directory = mkdtempSync(join(tmpdir(), 'intake-'));
+  open();
+  github = createServer((request, response) => {
+    let text = '';
+    request.on('data', (chunk: Buffer) => (text += chunk.toString()));
+    request.on('end', () => {
+      const body = JSON.parse(text) as GraphRequest;
+      requests.push({ ...body, authorization: request.headers.authorization });
+      const index = Number(body.variables.after ?? 0);
+      const pageInfo = { hasNextPage: index + 1 < pages.length, endCursor: String(index + 1) };
+      const found = { data: { owner: { projectV2: { items: { pageInfo, nodes: pages[index] } } } } };
+      response.writeHead(reply?.status ?? 200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(reply?.body ?? found));
+    });
+  });
+  await new Promise<void>((done) => github.listen(0, '127.0.0.1', done));
+});
+
+afterEach(async () => {
+  store.close();
+  await new Promise((done) => github.close(done));
+  rmSync(directory, { recursive: true });
+});
+
+describe('pulling stories', () => {
+  it('turns a ready issue into a story and gives the chief of staff its repository', async () => {
+    pages = [[item(issue(7))]];
+    const { imported, skipped, error } = await createIntake().pull();
+    expect({ skipped, error }).toEqual({ skipped: [], error: null });
+    const source = {
+      type: 'github-issue',
+      id: 'I_7',
+      url: 'https://github.com/chef/tasks/issues/7',
+      repository: 'chef/tasks',
+      number: 7,
+    };
+    const { story, events } = store.getStory(imported[0] ?? '');
+    expect(story).toMatchObject({ title: 'Issue 7', description: 'Please  add\r\na filter', criteria: [], source });
+    expect(events[0]).toMatchObject({ type: 'StorySubmitted', actor: 'hub', payload: { source } });
+    expect(store.listJobs()).toMatchObject([{ role: 'chief-of-staff', type: 'triage', payload: { criteria: [], source } }]);
+  });
+
+  it('keeps the repository for the later stages', async () => {
+    pages = [[item(issue(7))]];
+    await createIntake().pull();
+    const sessionId = store.register({ id: 'chief', role: 'chief-of-staff', configHash: 'abc' });
+    const job = store.claim('chief', sessionId);
+    const result = { outcome: 'ready', acceptanceCriteria: ['works'], reasons: [], inferred: [] };
+    store.report(job?.id ?? 0, { sessionId, attempt: 1, outcome: { state: 'done', result } });
+    expect(store.listJobs('pending')).toMatchObject([{ type: 'planning', payload: { source: { repository: 'chef/tasks' } } }]);
+  });
+
+  it('asks for the configured project and reads every page', async () => {
+    pages = [[item(issue(1))], [item(issue(2))]];
+    expect((await createIntake().pull()).imported).toHaveLength(2);
+    expect(requests).toMatchObject([
+      { authorization: 'Bearer secret-token', variables: { login: 'chef', number: 3, field: 'Status', after: null } },
+      { variables: { after: '1' } },
+    ]);
+    expect(requests[0]?.query).toContain('user(login:');
+    settings.current = { ...config, project: 'https://github.com/orgs/kitchen/projects/9/views/2' };
+    await createIntake().pull();
+    expect(requests[2]).toMatchObject({ variables: { login: 'kitchen', number: 9 } });
+    expect(requests[2]?.query).toContain('organization(login:');
+  });
+
+  it('imports an issue once, also after an edit and a Hub restart', async () => {
+    pages = [[item(issue(1))]];
+    await createIntake().pull();
+    store.close();
+    open();
+    pages = [[item(issue(1, { title: 'Edited' }))]];
+    expect(await createIntake().pull()).toMatchObject({ imported: [], skipped: [], error: null });
+    expect(store.listStories()).toMatchObject([{ title: 'Issue 1' }]);
+  });
+
+  it('accepts an issue without a description', async () => {
+    pages = [[item(issue(1, { body: '' }))]];
+    expect((await createIntake().pull()).imported).toHaveLength(1);
+  });
+
+  it('ignores case in the column, labels and repository', async () => {
+    const content = issue(1, { labels: { nodes: [{ name: 'Factory' }] }, repository: { nameWithOwner: 'Chef/Tasks' } });
+    pages = [[item(content, { column: { name: 'ready' } })]];
+    expect((await createIntake().pull()).imported).toHaveLength(1);
+  });
+
+  it('passes over other columns and archived items without comment', async () => {
+    pages = [
+      [
+        item(issue(1), { column: { name: 'Done' } }),
+        item(issue(2), { column: null }),
+        item(issue(3), { isArchived: true }),
+      ],
+    ];
+    expect(await createIntake().pull()).toMatchObject({ imported: [], skipped: [] });
+  });
+
+  it.each([
+    ['a missing label', item(issue(1, { labels: { nodes: [] } })), 'missing label: factory'],
+    ['another repository', item(issue(1, { repository: { nameWithOwner: 'evil/repo' } })), 'evil/repo is not in the list'],
+    ['a closed issue', item(issue(1, { state: 'CLOSED' })), 'closed'],
+    ['a draft', item({ title: 'Idea' }, { type: 'DRAFT_ISSUE' }), 'convert it to an issue'],
+    ['a pull request', item({ title: 'PR', url: 'https://github.com/x' }, { type: 'PULL_REQUEST' }), 'not an issue'],
+    ['a hidden item', item(null, { type: 'REDACTED' }), 'cannot read this item'],
+  ])('skips %s and says why', async (_, candidate, reason) => {
+    pages = [[candidate]];
+    const { imported, skipped } = await createIntake().pull();
+    expect(imported).toEqual([]);
+    expect(skipped).toMatchObject([{ reason: expect.stringContaining(reason) as string }]);
+    expect(store.listStories()).toEqual([]);
+  });
+
+  it('joins a pull that is already in progress', async () => {
+    pages = [[item(issue(1))]];
+    const intake = createIntake();
+    const [first, second] = await Promise.all([intake.pull(), intake.pull()]);
+    expect(second).toBe(first);
+    expect(requests).toHaveLength(1);
+  });
+});
+
+describe('trouble with GitHub', () => {
+  it.each([
+    ['a refused token', { status: 401, body: {} }, 'refused the token'],
+    ['a server error', { status: 502, body: {} }, 'status 502'],
+    ['a GraphQL error', { status: 200, body: { data: null, errors: [{ message: 'Bad scopes' }] } }, 'Bad scopes'],
+    ['an unknown project', { status: 200, body: { data: { owner: { projectV2: null } } } }, 'token cannot see it'],
+  ])('reports %s once, hides the token and recovers', async (_, trouble, message) => {
+    const intake = createIntake();
+    reply = trouble;
+    for (let i = 0; i < 2; i++) expect((await intake.pull()).error).toContain(message);
+    expect(logged).toHaveLength(1);
+    expect(JSON.stringify([logged, intake.status])).not.toContain('secret-token');
+    reply = undefined;
+    pages = [[item(issue(1))]];
+    expect(await intake.pull()).toMatchObject({ error: null, imported: [expect.any(String)] });
+  });
+
+  it('stops during a pull', async () => {
+    const intake = createIntake();
+    const started = intake.start();
+    await intake.stop();
+    await started;
+    expect(intake.status.lastPull?.imported).toEqual([]);
+  });
+});
+
+describe('the intake API', () => {
+  it('pulls on request and shows the latest result', async () => {
+    pages = [[item(issue(1))]];
+    const app = buildApp(store, { limits: { current: limits }, intake: createIntake() });
+    const status = async () => (await app.inject({ method: 'GET', url: '/intake' })).json<IntakeStatus>();
+    expect(await status()).toEqual({ configured: true, lastPull: null });
+    const pulled = (await app.inject({ method: 'POST', url: '/intake/pull' })).json<IntakePull>();
+    expect(pulled.imported).toHaveLength(1);
+    expect((await status()).lastPull).toEqual(pulled);
+    await app.close();
+  });
+
+  it('says when intake is not set up', async () => {
+    const app = buildApp(store, { limits: { current: limits } });
+    expect((await app.inject({ method: 'GET', url: '/intake' })).json()).toEqual({ configured: false, lastPull: null });
+    expect((await app.inject({ method: 'POST', url: '/intake/pull' })).statusCode).toBe(409);
+    await app.close();
+  });
+});
+
+describe('the intake file', () => {
+  it('reads the example the factory ships', () => {
+    const example = resolve(import.meta.dirname, '../../../config/intake/github.example.yaml');
+    expect(new IntakeWatcher(example).current).toMatchObject({ ready_column: 'Ready', column_field: 'Status', poll_seconds: 60 });
+  });
+
+  it.each([
+    'project: https://github.com/chef/tasks\nready_column: Ready\nlabels: [a]\nrepositories: [chef/tasks]',
+    'project: https://github.com/users/chef/projects/3\nready_column: Ready\nlabels: []\nrepositories: [chef/tasks]',
+    'project: https://github.com/users/chef/projects/3\nready_column: Ready\nlabels: [a]\nrepositories: []',
+  ])('refuses unusable settings', (text) => {
+    const path = join(directory, 'github.yaml');
+    writeFileSync(path, text);
+    expect(() => new IntakeWatcher(path)).toThrow('is unusable');
+  });
+});

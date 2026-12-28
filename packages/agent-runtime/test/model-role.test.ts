@@ -1,0 +1,121 @@
+import { fileURLToPath } from 'node:url';
+import { loadHarness, modelRole, roleHandler, type JobTools } from '@factory/agent-runtime';
+import type { ChatMessage, ModelProvider } from '@factory/model-provider';
+import type { Job, ModelContext } from '@factory/shared';
+import { expect, it } from 'vitest';
+
+const harnessDir = fileURLToPath(new URL('../../../agents/chief-of-staff', import.meta.url));
+
+const job = (type = 'triage', payload: Job['payload'] = { title: 'T', description: 'D' }): Job => ({
+  id: 1,
+  storyId: 'story-1',
+  role: 'chief-of-staff',
+  type,
+  payload,
+  state: 'claimed',
+  attempt: 1,
+  claimedBy: 'cos-local',
+  leaseExpiresAt: null,
+  result: null,
+  error: null,
+  createdAt: 0,
+  updatedAt: 0,
+});
+
+interface Fake extends ModelProvider {
+  calls: { messages: ChatMessage[]; schema: object }[];
+}
+
+const fake = (...replies: unknown[]): Fake => {
+  const calls: Fake['calls'] = [];
+  return {
+    calls,
+    structured: (_model, messages, schema) => {
+      calls.push({ messages: [...messages], schema });
+      return Promise.resolve(replies.shift());
+    },
+  };
+};
+
+const tools = (): JobTools & { contexts: ModelContext[] } => {
+  const contexts: ModelContext[] = [];
+  return {
+    contexts,
+    reportContext: (context) => {
+      contexts.push(context);
+      return Promise.resolve();
+    },
+  };
+};
+
+const ready = { outcome: 'ready', acceptanceCriteria: ['x works'], reasons: ['kept'], inferred: [] };
+
+it('loads the real chief-of-staff harness into one system prompt', () => {
+  const harness = loadHarness(harnessDir);
+  expect(harness).toMatchObject({ role: 'chief-of-staff', version: 1 });
+  expect(harness.files).toHaveLength(3);
+  expect(harness.systemPrompt).toContain('Chief of Staff');
+  expect(harness.systemPrompt).toContain('Triage a story');
+  expect(harness.systemPrompt).toContain('schema-complete');
+});
+
+it('returns a ready result and records the model context', async () => {
+  const provider = fake(ready);
+  const reporter = tools();
+  const result = await modelRole(loadHarness(harnessDir), provider, 'test-model')(job(), new AbortController().signal, reporter);
+  expect(result).toEqual(ready);
+  expect(provider.calls).toHaveLength(1);
+  const call = provider.calls[0];
+  if (!call) throw new Error('no call');
+  expect(call.messages[0]).toMatchObject({ role: 'system' });
+  if (!call.messages[1]) throw new Error('no user message');
+  expect(call.messages[1].content).toContain('"title":"T"');
+  expect(call.schema).toBeTypeOf('object');
+  expect(reporter.contexts).toHaveLength(1);
+  expect(reporter.contexts[0]).toMatchObject({ model: 'test-model', reply: ready });
+});
+
+it('passes a question result through', async () => {
+  const question = { outcome: 'question', question: 'Which menu?' };
+  const result = await modelRole(loadHarness(harnessDir), fake(question), 'm')(
+    job(),
+    new AbortController().signal,
+    tools(),
+  );
+  expect(result).toEqual(question);
+});
+
+it('corrects the model once when the reply does not match the result shape', async () => {
+  const provider = fake({ outcome: 'oops' }, ready);
+  const result = await modelRole(loadHarness(harnessDir), provider, 'm')(
+    job(),
+    new AbortController().signal,
+    tools(),
+  );
+  expect(result).toEqual(ready);
+  expect(provider.calls).toHaveLength(2);
+  const second = provider.calls[1];
+  if (!second) throw new Error('no second call');
+  expect(second.messages).toHaveLength(4);
+  expect(second.messages.at(-1)?.content).toContain('does not match');
+});
+
+it('fails the job when the model stays wrong', async () => {
+  const provider = fake({ outcome: 'oops' }, { outcome: 'oops' });
+  await expect(
+    modelRole(loadHarness(harnessDir), provider, 'm')(job(), new AbortController().signal, tools()),
+  ).rejects.toThrow('could not produce a valid triage result');
+});
+
+it('refuses a job that is not a story stage', async () => {
+  await expect(
+    modelRole(loadHarness(harnessDir), fake(ready), 'm')(job('ping'), new AbortController().signal, tools()),
+  ).rejects.toThrow('cannot work on a ping job');
+});
+
+it('needs a model for the chief of staff, and knows echo', () => {
+  expect(() => roleHandler('chief-of-staff')).toThrow('needs "model"');
+  expect(() => roleHandler('chief-of-staff', { model: 'm', harness: harnessDir })).not.toThrow();
+  expect(typeof roleHandler('echo')).toBe('function');
+  expect(() => roleHandler('architect')).toThrow('No handler is implemented');
+});

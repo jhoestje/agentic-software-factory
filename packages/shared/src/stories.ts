@@ -18,6 +18,16 @@ export const storySubmitRequest = z.strictObject({
 });
 export type StorySubmitRequest = z.infer<typeof storySubmitRequest>;
 
+/** The GitHub issue a story came from. Its repository, as `owner/name`, holds the code to modify. */
+export const storySource = z.strictObject({
+  type: z.literal('github-issue'),
+  id: z.string().min(1),
+  url: z.url(),
+  repository: z.string().min(1),
+  number: z.number().int().positive(),
+});
+export type StorySource = z.infer<typeof storySource>;
+
 /** A story as the API shows it. */
 export const storyView = z.object({
   id: z.string(),
@@ -26,6 +36,7 @@ export const storyView = z.object({
   criteria: z.array(z.string()),
   stage,
   needsHuman: z.boolean(),
+  source: storySource.nullable(),
   createdAt: z.number(),
 });
 export type StoryView = z.infer<typeof storyView>;
@@ -85,6 +96,18 @@ export type InferredField = z.infer<typeof inferredField>;
 const questionResult = z.strictObject({ outcome: z.literal('question'), question: nonBlank });
 const reasons = z.array(nonBlank);
 const verification = { findings: z.array(nonBlank), checks: z.array(verificationCheck) };
+
+/** The outcome of the latest look at the GitHub project; `skipped` says why ready items were not taken. */
+export const intakePull = z.object({
+  at: z.number(),
+  imported: z.array(z.string()),
+  skipped: z.array(z.object({ title: z.string(), url: z.string().nullable(), reason: z.string() })),
+  error: z.string().nullable(),
+});
+export type IntakePull = z.infer<typeof intakePull>;
+
+export const intakeStatus = z.object({ configured: z.boolean(), lastPull: intakePull.nullable() });
+export type IntakeStatus = z.infer<typeof intakeStatus>;
 
 /** What the agent on each stage may report. Any stage may ask the human a question. */
 export const stageResults = {

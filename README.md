@@ -14,8 +14,8 @@ architect or developer, and takes jobs for that role from the Hub.
 |-------------|---------|
 | Job queue that survives restarts | Stories in the web UI; for now they are only in the API |
 | Stories that move from stage to stage, ask the human and keep a full history | Chief of staff, architect, developer and verifier agents |
-| Agent registration, heartbeats and crash recovery | Local models through Ollama, with cloud models as an option |
-| Web UI for agents and jobs | Isolated worktrees and containers, then pull requests |
+| Stories pulled from a GitHub project | Local models through Ollama, with cloud models as an option |
+| Agent registration, heartbeats and crash recovery, web UI for agents and jobs | Isolated worktrees and containers, then pull requests |
 
 ## Quick start
 
@@ -81,12 +81,40 @@ what follows and queues the next one:
 The result each stage must return is defined in
 [`stories.ts`](packages/shared/src/stories.ts).
 
+### Stories from a GitHub project
+
+The Hub can pull issues from a GitHub project and queue each one for the chief of
+staff. The repository an issue belongs to is the one whose code will be modified;
+every job of the story receives it as `source.repository`. Nothing clones the
+repository yet.
+
+1. Copy [`github.example.yaml`](config/intake/github.example.yaml) to
+   `config/intake/github.yaml` and fill in the project, column, labels and
+   repositories.
+2. Create a token:
+   - **Project owned by an organization:** a fine-grained token with read-only
+     access to the organization's Projects and to Issues in the repositories.
+   - **Project owned by a personal account:** GitHub allows only a classic token
+     here. It needs `read:project`, and also `repo` for issues in private
+     repositories. `repo` includes write access to all your repositories, so
+     prefer an organization project if the repositories are private.
+3. Put `HUB_GITHUB_TOKEN=<token>` in a file named `.env` in this folder. Git
+   ignores it and only `pnpm hub` reads it.
+4. Restart the Hub. Use real issues on the board, because drafts have no
+   repository.
+
+Each issue is imported once. Later edits on GitHub are not picked up, and the Hub
+never writes to GitHub. `GET /intake` shows the latest pull, including ready items
+that were skipped and why.
+
 | Package | Contents |
 |---------|----------|
 | [`packages/shared`](packages/shared) | Request and response schemas used by the other packages |
 | [`packages/hub`](packages/hub) | HTTP API, SQLite queue and role list |
 | [`packages/agent-runtime`](packages/agent-runtime) | The agent process and the code that does each role's work |
+| [`packages/providers`](packages/providers) | `ModelProvider`: the models that run role harnesses. Ollama today |
 | [`packages/web`](packages/web) | React UI, served by the Hub |
+| [`agents/`](agents) | Versioned role harnesses: instructions, skills and checks per role |
 
 ## Development
 
@@ -111,6 +139,8 @@ the rules for database, API and UI changes, for people and coding agents alike.
 | `HUB_PORT` | `4100` | Port the Hub listens on |
 | `HUB_DB` | `data/hub.sqlite` | Database file |
 | `HUB_LIMITS` | `config/policies/limits.yaml` | Workflow limits: how many times work may be sent back before the Hub asks the human. The Hub refuses to start when the file is unusable |
+| `HUB_GITHUB_INTAKE` | `config/intake/github.yaml` | Which GitHub issues become stories. Without this file nothing is pulled |
+| `HUB_GITHUB_TOKEN` | none | Token that can read the GitHub project and its issues |
 
 Each agent has a JSON file, such as
 [`config/agents/echo-local.json`](config/agents/echo-local.json):
@@ -120,16 +150,39 @@ Each agent has a JSON file, such as
 | `id` | Unique name; starting a second agent with the same `id` replaces the first |
 | `role` | A role from the Hub's list |
 | `hubUrl` | Address of the Hub |
-| `model` | Optional; shown in the UI but not used yet |
+| `model` | Model tag for roles that use a model, such as `gpt-oss:20b`. Shown in the UI |
+| `modelUrl` | Where the model server listens, default `http://127.0.0.1:11434` |
+| `harness` | The role's harness folder, default `agents/<role>` |
+
+### The chief of staff
+
+The chief of staff triages stories: it turns the description into testable
+acceptance criteria, or asks you the one question that unblocks the story. It
+runs on a local model through Ollama:
+
+```sh
+ollama serve                        # if it is not running already
+ollama pull gpt-oss:20b             # once; or set another "model" in the agent file
+pnpm hub                            # terminal 1
+pnpm agent config/agents/chief-of-staff-local.json   # terminal 2
+```
+
+Its behavior lives in [`agents/chief-of-staff/`](agents/chief-of-staff):
+`harness.yaml` names the instructions, skills and checks that are joined into
+the model's system prompt. The agent gets one correction try when the reply
+does not match the stage's result shape; a model that still cannot answer
+fails the job and the Hub asks the human. Everything sent to the model and
+its reply is recorded in the story's events as `ModelJobContext`.
 
 ### Make a role work
 
-The Hub already lists the planned roles in
-[`role-catalog.ts`](packages/hub/src/role-catalog.ts), but only `echo` has code
-behind it. To add another, write a handler for it in
-[`handlers.ts`](packages/agent-runtime/src/handlers.ts) and an agent file in
-`config/agents/`. A handler receives a job and returns a JSON result. It must
-stop when its abort signal fires.
+The Hub lists the planned roles in
+[`role-catalog.ts`](packages/hub/src/role-catalog.ts). `echo` and
+`chief-of-staff` have code behind them. To add another, give it an entry in
+[`roles.ts`](packages/agent-runtime/src/roles.ts) — for a model-backed role,
+add its harness under `agents/<role>` and reuse `modelRole` — plus an agent
+file in `config/agents/`. A handler receives a job and returns a JSON result;
+it must stop when its abort signal fires.
 
 ## Hub API
 
@@ -145,11 +198,14 @@ stop when its abort signal fires.
 | POST | `/agents/:id/deregister` | Go offline and hand back an unfinished job |
 | GET | `/jobs`, `/jobs?state=pending`, `/jobs/:id` | Inspect the queue |
 | POST | `/jobs` | Queue a job |
+| POST | `/jobs/:id/context` | Record what a job sent a model and its reply |
 | POST | `/jobs/:id/report` | Record `done` or `failed` |
 | GET | `/stories` | Stories, their stage and whether they need the human |
 | POST | `/stories` | Submit a story (title, description, optional criteria) and queue its first job |
 | GET | `/stories/:id` | One story, its open question and its event history |
 | POST | `/stories/:id/answer` | Answer the open question, named by its `sequence` |
+| GET | `/intake` | Whether GitHub intake is on, and its latest pull |
+| POST | `/intake/pull` | Pull from GitHub now |
 
 For example, in a POSIX shell such as Git Bash:
 

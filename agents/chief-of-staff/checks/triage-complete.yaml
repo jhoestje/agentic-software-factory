@@ -1,0 +1,4 @@
+# What the runtime checks before a triage result is accepted (Q31 access table:
+# "Triage output is complete"). Enforced by the runtime, not by the prompt.
+kind: schema-complete
+description: A ready result has at least one criterion and each inferred field has a reason; a question has one question.

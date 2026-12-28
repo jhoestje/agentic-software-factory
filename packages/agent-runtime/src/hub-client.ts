@@ -5,6 +5,7 @@ import {
   heartbeatResponse,
   type Job,
   type JobOutcome,
+  type ModelContext,
   type RegisterRequest,
   type RegisterResponse,
   registerResponse,
@@ -40,6 +41,10 @@ export class HubClient {
 
   async report(sessionId: string, { jobId, attempt }: ClaimRef, outcome: JobOutcome): Promise<void> {
     await this.#post(`/jobs/${String(jobId)}/report`, { sessionId, attempt, outcome });
+  }
+
+  async postContext(sessionId: string, { jobId, attempt }: ClaimRef, context: ModelContext): Promise<void> {
+    await this.#post(`/jobs/${String(jobId)}/context`, { sessionId, attempt, context });
   }
 
   async deregister(agentId: string, sessionId: string): Promise<void> {

@@ -12,7 +12,7 @@
     "lint": "eslint . --max-warnings 0",
     "test": "tsc -b && vitest run",
     "verify": "pnpm build && pnpm lint && vitest run",
-    "hub": "pnpm build && node packages/hub/dist/server.js",
+    "hub": "pnpm build && node --env-file-if-exists=.env packages/hub/dist/server.js",
     "agent": "tsc -b && node packages/agent-runtime/dist/main.js",
     "web:dev": "tsc -b && pnpm --filter @factory/web dev"
   },

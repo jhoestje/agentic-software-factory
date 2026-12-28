@@ -8,7 +8,9 @@
     "default": "./dist/index.js"
   },
   "dependencies": {
+    "@factory/model-provider": "workspace:*",
     "@factory/shared": "workspace:*",
+    "yaml": "^2.9.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

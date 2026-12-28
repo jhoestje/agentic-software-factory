@@ -3,16 +3,20 @@ import { readFileSync } from 'node:fs';
 import { registerRequest } from '@factory/shared';
 import { z } from 'zod';
 import { runAgent } from './agent.js';
-import { handlers } from './handlers.js';
+import { roleHandler } from './roles.js';
 
-const agentConfig = z.strictObject({ ...registerRequest.omit({ configHash: true }).shape, hubUrl: z.url() });
+const agentConfig = z.strictObject({
+  ...registerRequest.omit({ configHash: true }).shape,
+  hubUrl: z.url(),
+  modelUrl: z.url().optional(),
+  harness: z.string().optional(),
+});
 
 const configPath = process.argv[2];
 if (!configPath) throw new Error('Usage: pnpm agent <config file>');
 const source = readFileSync(configPath, 'utf8');
-const { hubUrl, ...identity } = agentConfig.parse(JSON.parse(source));
-const handler = handlers[identity.role];
-if (!handler) throw new Error(`No handler is implemented for role ${identity.role}`);
+const { hubUrl, modelUrl, harness, ...identity } = agentConfig.parse(JSON.parse(source));
+const handler = roleHandler(identity.role, { model: identity.model, modelUrl, harness });
 
 const stop = new AbortController();
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

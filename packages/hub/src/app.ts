@@ -3,6 +3,8 @@ import {
   enqueueRequest,
   heartbeatRequest,
   type HeartbeatResponse,
+  type IntakeStatus,
+  jobContextRequest,
   jobState,
   registerRequest,
   type RegisterResponse,
@@ -14,6 +16,7 @@ import {
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { z, ZodError } from 'zod';
+import { type GitHubIntake } from './github-intake.js';
 import { type LimitsSource } from './limits.js';
 import { roleCatalog } from './role-catalog.js';
 import { type HubStore, StoreError } from './store.js';
@@ -25,7 +28,7 @@ const storyParams = z.object({ id: z.string().min(1) });
 
 export function buildApp(
   store: HubStore,
-  { webRoot, limits }: { webRoot?: string; limits: LimitsSource },
+  { webRoot, limits, intake }: { webRoot?: string; limits: LimitsSource; intake?: GitHubIntake | undefined },
 ): FastifyInstance {
   const app = Fastify();
   if (webRoot) app.register(fastifyStatic, { root: webRoot });
@@ -70,6 +73,10 @@ export function buildApp(
   app.post('/jobs/:id/report', (request) =>
     store.report(jobParams.parse(request.params).id, reportRequest.parse(request.body)),
   );
+  app.post('/jobs/:id/context', (request, reply) => {
+    store.recordContext(jobParams.parse(request.params).id, jobContextRequest.parse(request.body));
+    return reply.code(204).send();
+  });
 
   app.get('/stories', () => store.listStories());
   app.post('/stories', (request, reply) =>
@@ -79,6 +86,12 @@ export function buildApp(
   app.post('/stories/:id/answer', (request) =>
     store.answerStory(storyParams.parse(request.params).id, storyAnswerRequest.parse(request.body)),
   );
+
+  app.get('/intake', (): IntakeStatus => intake?.status ?? { configured: false, lastPull: null });
+  app.post('/intake/pull', () => {
+    if (!intake) throw new StoreError(409, 'GitHub intake is not set up');
+    return intake.pull();
+  });
 
   return app;
 }

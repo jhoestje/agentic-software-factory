@@ -1,4 +1,4 @@
-import { type RoleHandler, handlers, runAgent } from '@factory/agent-runtime';
+import { type RoleHandler, roleHandler, runAgent } from '@factory/agent-runtime';
 import { buildApp, HubStore } from '@factory/hub';
 import type { Limits } from '@factory/hub';
 import type { Job, JobState } from '@factory/shared';
@@ -41,10 +41,7 @@ afterEach(async () => {
   await closeHub();
 });
 
-const echo: RoleHandler = (job, signal) => {
-  if (!handlers.echo) throw new Error('Missing echo handler');
-  return handlers.echo(job, signal);
-};
+const echo: RoleHandler = roleHandler('echo');
 
 const start = (handler: RoleHandler, role = 'echo') => {
   const agent = runAgent({

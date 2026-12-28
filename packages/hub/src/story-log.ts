@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { StoryDetail, StoryEvent, StorySubmitRequest, StoryView } from '@factory/shared';
+import type { StoryDetail, StoryEvent, StorySource, StorySubmitRequest, StoryView } from '@factory/shared';
 import type Database from 'better-sqlite3';
 import { apply, type EventPayload, eventPayloads, type EventType, initialState, type StoryState, storyState } from './workflow.js';
 
@@ -44,15 +44,19 @@ export class StoryLog {
   }
 
   /** Saves a story with its first run, and returns the run. */
-  create({ title, description, criteria = [] }: StorySubmitRequest, now: number): StoryRun {
+  create({ title, description, criteria = [] }: StorySubmitRequest, now: number, source?: StorySource): StoryRun {
     const storyId = randomUUID();
     this.#db
-      .prepare('INSERT INTO stories (id, title, description, acceptance_criteria, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(storyId, title, description, JSON.stringify(criteria), now);
+      .prepare('INSERT INTO stories (id, title, description, acceptance_criteria, created_at, source_id) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(storyId, title, description, JSON.stringify(criteria), now, source?.id ?? null);
     const { lastInsertRowid } = this.#db
       .prepare('INSERT INTO story_runs (story_id, number, state, started_at, updated_at) VALUES (?, 1, ?, ?, ?)')
       .run(storyId, JSON.stringify(initialState), now, now);
     return this.run(Number(lastInsertRowid));
+  }
+
+  hasSource(id: string): boolean {
+    return this.#db.prepare('SELECT 1 FROM stories WHERE source_id = ?').get(id) !== undefined;
   }
 
   run(id: number): StoryRun {
@@ -113,7 +117,7 @@ function parseState(text: string): StoryState {
 }
 
 function toStoryView(row: StoryRow): StoryView {
-  const { stage, question } = parseState(row.state);
+  const { stage, question, source } = parseState(row.state);
   return {
     id: row.id,
     title: row.title,
@@ -121,6 +125,7 @@ function toStoryView(row: StoryRow): StoryView {
     criteria: JSON.parse(row.acceptance_criteria) as StoryView['criteria'],
     stage,
     needsHuman: question !== null,
+    source,
     createdAt: row.created_at,
   };
 }

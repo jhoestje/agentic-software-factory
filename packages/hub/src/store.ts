@@ -4,11 +4,13 @@ import {
   type ClaimRef,
   type EnqueueRequest,
   type Job,
+  type JobContextRequest,
   type JobState,
   type RegisterRequest,
   type ReportRequest,
   type StoryAnswerRequest,
   type StoryDetail,
+  type StorySource,
   type StorySubmitRequest,
   type StoryView,
   type WorkStage,
@@ -88,6 +90,8 @@ export const migrations = [
    ALTER TABLE queue ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 3;
    CREATE UNIQUE INDEX one_open_job_per_run ON queue (run_id)
      WHERE run_id IS NOT NULL AND state IN ('pending', 'claimed');`,
+  `ALTER TABLE stories ADD COLUMN source_id TEXT;
+   CREATE UNIQUE INDEX one_story_per_source ON stories (source_id) WHERE source_id IS NOT NULL;`,
 ];
 
 interface AgentRow {
@@ -281,6 +285,22 @@ export class HubStore {
     });
   }
 
+  /** Records what an agent sent a model for a claimed job. Only the owning session may add it, and only for story jobs. */
+  recordContext(jobId: number, { sessionId, attempt, context }: JobContextRequest): void {
+    this.#transaction(() => {
+      const row = this.#jobRow(jobId);
+      const owned = row.claim_session === sessionId && row.attempt === attempt;
+      if (!owned || row.state !== 'claimed') throw new StoreError(409, 'The agent no longer owns this job');
+      if (row.run_id === null) throw new StoreError(400, 'Only a story job records model context');
+      this.#record(row.run_id, 'ModelJobContext', `agent:${String(row.claimed_by)}`, {
+        jobId: row.id,
+        stage: workStage.parse(row.type),
+        attempt: row.attempt,
+        ...context,
+      });
+    });
+  }
+
   releaseExpiredClaims(): void {
     this.#transaction(() => {
       this.#releaseClaims('lease_expires_at <= ?', this.#now());
@@ -300,13 +320,22 @@ export class HubStore {
 
   /** Saves a story and queues its first job. */
   submitStory(input: StorySubmitRequest, limits: Limits): StoryView {
-    return this.#transaction(() => {
-      const { id, storyId } = this.#stories.create(input, this.#now());
-      const { title, description, criteria = [] } = input;
-      this.#record(id, 'StorySubmitted', 'human', { title, description, criteria });
-      this.#record(id, 'RunStarted', 'hub', { runNumber: 1, limits });
-      return this.getStory(storyId).story;
-    });
+    return this.#transaction(() => this.#startStory(input, limits));
+  }
+
+  /** Saves a story from an outside source, once. Returns undefined when that source already has a story. */
+  importStory(input: StorySubmitRequest, source: StorySource, limits: Limits): StoryView | undefined {
+    return this.#transaction(() =>
+      this.#stories.hasSource(source.id) ? undefined : this.#startStory(input, limits, source),
+    );
+  }
+
+  #startStory(input: StorySubmitRequest, limits: Limits, source?: StorySource): StoryView {
+    const { id, storyId } = this.#stories.create(input, this.#now(), source);
+    const { title, description, criteria = [] } = input;
+    this.#record(id, 'StorySubmitted', source ? 'hub' : 'human', { title, description, criteria, ...(source && { source }) });
+    this.#record(id, 'RunStarted', 'hub', { runNumber: 1, limits });
+    return this.getStory(storyId).story;
   }
 
   /** Answers a story's open question, which reruns the stage that asked. */

@@ -1,0 +1,31 @@
+import type { RoleHandler } from './agent.js';
+import { loadHarness } from './harness.js';
+import { modelRole } from './model-role.js';
+import { OllamaModelProvider } from '@factory/model-provider';
+
+export interface RoleOptions {
+  /** The model tag an Ollama-backed role uses, e.g. `gpt-oss:20b`. */
+  readonly model?: string | undefined;
+  /** Where the Ollama server listens. Default http://127.0.0.1:11434. */
+  readonly modelUrl?: string | undefined;
+  /** The role's harness folder. Default `agents/<role>` under the current directory. */
+  readonly harness?: string | undefined;
+}
+
+/** The handler behind each role. Roles without an entry cannot run yet. */
+export function roleHandler(role: string, options: RoleOptions = {}): RoleHandler {
+  switch (role) {
+    case 'echo':
+      return (job) => Promise.resolve(job.payload);
+    case 'chief-of-staff': {
+      if (!options.model) throw new Error('A chief-of-staff agent needs "model" in its config file');
+      return modelRole(
+        loadHarness(options.harness ?? `agents/${role}`),
+        new OllamaModelProvider(options.modelUrl),
+        options.model,
+      );
+    }
+    default:
+      throw new Error(`No handler is implemented for role ${role}`);
+  }
+}

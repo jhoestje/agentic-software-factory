@@ -1,0 +1,7 @@
+{
+  "id": "cos-local",
+  "role": "chief-of-staff",
+  "model": "gpt-oss:20b",
+  "hubUrl": "http://127.0.0.1:4100",
+  "modelUrl": "http://127.0.0.1:11434"
+}
