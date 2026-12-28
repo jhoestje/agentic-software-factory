@@ -17,8 +17,9 @@ export function roleHandler(role: string, options: RoleOptions = {}): RoleHandle
   switch (role) {
     case 'echo':
       return (job) => Promise.resolve(job.payload);
-    case 'chief-of-staff': {
-      if (!options.model) throw new Error('A chief-of-staff agent needs "model" in its config file');
+    case 'chief-of-staff':
+    case 'architect': {
+      if (!options.model) throw new Error(`A ${role} agent needs "model" in its config file`);
       return modelRole(
         loadHarness(options.harness ?? `agents/${role}`),
         new OllamaModelProvider(options.modelUrl),

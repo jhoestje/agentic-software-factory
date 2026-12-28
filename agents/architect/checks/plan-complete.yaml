@@ -1,0 +1,5 @@
+# What the runtime checks before a planning result is accepted (Q31 access
+# table: "Plan covers every criterion"). Enforced by the runtime and the
+# reviewer, not by the prompt.
+kind: schema-complete
+description: A ready result has a non-empty plan that covers every acceptance criterion.

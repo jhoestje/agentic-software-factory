@@ -174,11 +174,26 @@ does not match the stage's result shape; a model that still cannot answer
 fails the job and the Hub asks the human. Everything sent to the model and
 its reply is recorded in the story's events as `ModelJobContext`.
 
+### The architect
+
+The architect takes a triaged story in the `planning` stage and returns an
+implementation plan for the developer: ordered steps, tests and the verify
+command, with every acceptance criterion covered. Same model setup as the
+chief of staff:
+
+```sh
+pnpm agent config/agents/architect-local.json
+```
+
+Its harness is [`agents/architect/`](agents/architect). It cannot read the
+repository yet, so the plan marks every guess about the code as an assumption;
+a separate verifier still has to approve the plan before development starts.
+
 ### Make a role work
 
 The Hub lists the planned roles in
-[`role-catalog.ts`](packages/hub/src/role-catalog.ts). `echo` and
-`chief-of-staff` have code behind them. To add another, give it an entry in
+[`role-catalog.ts`](packages/hub/src/role-catalog.ts). `echo`,
+`chief-of-staff` and `architect` have code behind them. To add another, give it an entry in
 [`roles.ts`](packages/agent-runtime/src/roles.ts) — for a model-backed role,
 add its harness under `agents/<role>` and reuse `modelRole` — plus an agent
 file in `config/agents/`. A handler receives a job and returns a JSON result;

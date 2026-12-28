@@ -113,9 +113,25 @@ it('refuses a job that is not a story stage', async () => {
   ).rejects.toThrow('cannot work on a ping job');
 });
 
-it('needs a model for the chief of staff, and knows echo', () => {
+it('needs a model for model-backed roles, and knows echo', () => {
   expect(() => roleHandler('chief-of-staff')).toThrow('needs "model"');
+  expect(() => roleHandler('architect')).toThrow('needs "model"');
   expect(() => roleHandler('chief-of-staff', { model: 'm', harness: harnessDir })).not.toThrow();
   expect(typeof roleHandler('echo')).toBe('function');
-  expect(() => roleHandler('architect')).toThrow('No handler is implemented');
+  expect(() => roleHandler('developer')).toThrow('No handler is implemented');
+});
+
+it('loads the architect harness and accepts a planning result', async () => {
+  const dir = fileURLToPath(new URL('../../../agents/architect', import.meta.url));
+  const harness = loadHarness(dir);
+  expect(harness).toMatchObject({ role: 'architect', version: 1 });
+  expect(harness.systemPrompt).toContain('Architect');
+  expect(harness.systemPrompt).toContain('Plan a change');
+  const plan = { outcome: 'ready', plan: '1. Add the route' };
+  const result = await modelRole(harness, fake(plan), 'm')(
+    job('planning'),
+    new AbortController().signal,
+    tools(),
+  );
+  expect(result).toEqual(plan);
 });

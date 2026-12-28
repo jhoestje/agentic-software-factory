@@ -1,0 +1,13 @@
+# Architect harness (v1): system prompt, skills and declared access.
+# The runtime enforces access; this file declares it.
+role: architect
+version: 1
+instructions: instructions.md
+skills: [plan-change]
+policies: []
+checks: [plan-complete]
+access:
+  story: read
+  repository: read
+  commands: none
+  network: none
