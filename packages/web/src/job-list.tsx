@@ -43,6 +43,7 @@ export function JobList({ jobs }: { jobs: Job[] }) {
                 <span>{job.role}</span>
                 <span className={`badge ${job.state}`}>{job.state}</span>
               </button>
+              {job.error && <p className="error job-error">{job.error}</p>}
               {openId === job.id && <JobDetail job={job} />}
             </li>
           ))}

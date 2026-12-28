@@ -79,10 +79,11 @@ it('filters jobs by state and opens the details', async () => {
   jobs = [makeJob(1), makeJob(2, { state: 'failed', error: 'burnt' })];
   render(<App />);
   await screen.findByText('type-1');
+  expect(screen.getByText('burnt')).toBeTruthy(); // failure message shows without opening the job
   press('failed 1');
   expect(screen.queryByText('type-1')).toBeNull();
   press(/type-2/);
-  expect(screen.getByText('burnt')).toBeTruthy();
+  expect(screen.getAllByText('burnt')).toHaveLength(2);
 });
 
 it('queues a job and lists it', async () => {

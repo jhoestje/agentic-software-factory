@@ -93,6 +93,17 @@ payload carries `commit` — verification evidence now points at the real
 change. Next action: step 4 (replay) or the PR/merge step (Q21).
 `chief-of-staff-prompt-draft.md` needs user review.
 
+Deferred 2026-12-27: automatic retry of a *failed* job result (a lost claim
+already retries via `crash_retries`; a reported failure asks the human at
+once). Design agreed in outline: a `failures` counter in the story state,
+incremented by `apply` on a failed `JobFinished` and reset on `done` or an
+answered failure question; `next` re-queues the stage while under the limit,
+then asks. The limit gets a new `job_retries` name — `crash_retries` stays
+for lost claims and `developer_attempts` keeps its documented
+read-and-saved-only role. Refused results become `failed` jobs and would
+ride the same counter. Replay comes free: the events already carry every
+failure.
+
 Agreed 2026-12-24: human merges for now, as a replaceable step (plan Q21). The
 supplied prompt, `verify.py` and `chief_of_staff_workflow.png` show autopilot
 merge; treat that as a possible later state, not current behavior.

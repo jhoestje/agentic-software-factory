@@ -161,6 +161,11 @@ button {
   border-color: currentColor;
 }
 
+.job-error {
+  padding: 0 0.25rem 0.5rem;
+  font-size: 0.875rem;
+}
+
 .job {
   display: grid;
   grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 1fr) auto;
