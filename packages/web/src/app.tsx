@@ -24,7 +24,7 @@ export function App() {
             <Agents agents={snapshot.agents} />
             <QueueForm roles={snapshot.roles} agents={snapshot.agents} onQueued={refresh} />
           </div>
-          <JobList jobs={snapshot.jobs} />
+          <JobList jobs={snapshot.jobs} stories={snapshot.stories} />
         </main>
       ) : (
         !failed && <p>Loading…</p>

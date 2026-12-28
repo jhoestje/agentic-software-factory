@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import type { AgentView, Job } from '@factory/shared';
+import type { AgentView, Job, StoryView } from '@factory/shared';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../src/app.js';
 
 let agents: AgentView[];
 let jobs: Job[];
+let stories: StoryView[];
 let hubUp: boolean;
 let posted: unknown[];
 
@@ -47,12 +48,13 @@ const fakeFetch = (path: string, init?: RequestInit): Promise<Response> => {
     return Promise.resolve(Response.json(queued, { status: 201 }));
   }
   const roles = ['verifier', 'echo'].map((name) => ({ name, description: `The ${name}` }));
-  return Promise.resolve(Response.json({ '/agents': agents, '/jobs': jobs, '/roles': roles }[path]));
+  return Promise.resolve(Response.json({ '/agents': agents, '/jobs': jobs, '/roles': roles, '/stories': stories }[path]));
 };
 
 beforeEach(() => {
   agents = [echoAgent];
   jobs = [];
+  stories = [];
   hubUp = true;
   posted = [];
   vi.stubGlobal('fetch', fakeFetch);
@@ -73,6 +75,26 @@ it('shows agents and jobs, newest job first', async () => {
   expect(await screen.findByText('echo-1')).toBeTruthy();
   expect(screen.getByText('online')).toBeTruthy();
   expect(screen.getAllByText(/^type-/).map((element) => element.textContent)).toEqual(['type-2', 'type-1']);
+});
+
+it('names the story each job works on', async () => {
+  stories = [
+    {
+      id: 'story-1',
+      title: 'Red banner',
+      description: '',
+      criteria: [],
+      stage: 'triage',
+      needsHuman: false,
+      source: null,
+      createdAt: 0,
+    },
+  ];
+  jobs = [makeJob(1, { storyId: 'story-1' }), makeJob(2, { storyId: 'gone' }), makeJob(3)];
+  render(<App />);
+  expect(await screen.findByText('Red banner')).toBeTruthy();
+  expect(screen.getByText('gone')).toBeTruthy();
+  expect(screen.getByText('—')).toBeTruthy();
 });
 
 it('filters jobs by state and opens the details', async () => {

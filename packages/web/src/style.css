@@ -168,7 +168,7 @@ button {
 
 .job {
   display: grid;
-  grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) auto;
   gap: 0.75rem;
   width: 100%;
   padding: 0.6rem 0.25rem;

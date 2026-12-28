@@ -2,7 +2,7 @@ import { type Job, type JobState, jobState } from '@factory/shared';
 import { useState } from 'react';
 import { time } from './time.js';
 
-export function JobList({ jobs }: { jobs: Job[] }) {
+export function JobList({ jobs, stories }: { jobs: Job[]; stories: Map<string, string> }) {
   const [filter, setFilter] = useState<JobState>();
   const [openId, setOpenId] = useState<number>();
   const shown = jobs.filter(({ state }) => !filter || state === filter).reverse();
@@ -41,6 +41,7 @@ export function JobList({ jobs }: { jobs: Job[] }) {
                 <span className="muted">#{job.id}</span>
                 <strong>{job.type}</strong>
                 <span>{job.role}</span>
+                <span className="story">{job.storyId ? (stories.get(job.storyId) ?? job.storyId.slice(0, 8)) : '—'}</span>
                 <span className={`badge ${job.state}`}>{job.state}</span>
               </button>
               {job.error && <p className="error job-error">{job.error}</p>}

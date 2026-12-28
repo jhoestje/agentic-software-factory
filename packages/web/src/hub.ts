@@ -6,6 +6,8 @@ import {
   job,
   type RoleView,
   roleView,
+  type StoryView,
+  storyView,
 } from '@factory/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
@@ -16,6 +18,7 @@ export interface Snapshot {
   readonly agents: AgentView[];
   readonly jobs: Job[];
   readonly roles: RoleView[];
+  readonly stories: Map<string, string>;
   readonly takenAt: number;
 }
 
@@ -30,11 +33,14 @@ async function request(path: string, init?: RequestInit): Promise<unknown> {
 }
 
 async function loadSnapshot(): Promise<Snapshot> {
-  const [agents, jobs, roles] = await Promise.all(['/agents', '/jobs', '/roles'].map((path) => request(path)));
+  const [agents, jobs, roles, stories] = await Promise.all(
+    ['/agents', '/jobs', '/roles', '/stories'].map((path) => request(path)),
+  );
   return {
     agents: z.array(agentView).parse(agents),
     jobs: z.array(job).parse(jobs),
     roles: z.array(roleView).parse(roles),
+    stories: new Map(z.array(storyView).parse(stories).map(({ id, title }) => [id, title])),
     takenAt: Date.now(),
   };
 }
