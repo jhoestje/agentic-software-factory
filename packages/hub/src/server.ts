@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
@@ -25,7 +26,8 @@ mkdirSync(dirname(databasePath), { recursive: true });
 
 const store = new HubStore(databasePath, { crashRetries: limits.current.crash_retries });
 const token = process.env.HUB_GITHUB_TOKEN;
-const intake = intakeConfig && token ? new GitHubIntake({ store, limits, config: intakeConfig, token }) : undefined;
+const hubId = process.env.HUB_ID ?? hostname();
+const intake = intakeConfig && token ? new GitHubIntake({ store, limits, config: intakeConfig, token, hubId }) : undefined;
 const repos =
   intakeConfig &&
   new RepoStore({
@@ -49,7 +51,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => 
 const address = await app.listen({ host: '127.0.0.1', port: Number(process.env.HUB_PORT ?? 4100) });
 console.log(`Hub listening on ${address}, database ${databasePath}, limits ${limitsPath}`);
 if (intake) {
-  console.log(`Pulling stories from GitHub with ${intakePath}, worktrees in ${process.env.HUB_WORKTREES ?? resolve(dirname(databasePath), 'repos', 'worktrees')}`);
+  console.log(`Pulling stories from GitHub with ${intakePath} as hub ${hubId}, worktrees in ${process.env.HUB_WORKTREES ?? resolve(dirname(databasePath), 'repos', 'worktrees')}`);
   void intake.start();
 } else {
   console.log(`Not pulling stories from GitHub: ${intakeConfig ? 'HUB_GITHUB_TOKEN is not set' : `${intakePath} does not exist`}`);

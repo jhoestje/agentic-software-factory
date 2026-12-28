@@ -65,6 +65,7 @@ const createIntake = () =>
     limits: { current: limits },
     config: settings,
     token: 'secret-token',
+    hubId: 'test-hub',
     apiUrl: `http://127.0.0.1:${String((github.address() as AddressInfo).port)}`,
     restUrl: `http://127.0.0.1:${String((github.address() as AddressInfo).port)}`,
     log: (message) => logged.push(message),
@@ -229,7 +230,8 @@ describe('questions on the issue', () => {
     pages = [[]];
     await intake.pull();
     expect(posted).toHaveLength(1);
-    expect(posted[0]?.body).toContain(`#sf-q${String(sequence)}`);
+    expect(posted[0]?.body).toContain(`#sf-q${String(sequence)}-test-hub`);
+    expect(posted[0]?.body).toContain('hub `test-hub`');
     expect(posted[0]?.body).toContain('Which file is the homepage?');
     expect(store.getStory(storyId).events).toContainEqual(
       expect.objectContaining({ type: 'QuestionPosted', payload: { question: sequence, url: expect.any(String) as string } }),
@@ -238,7 +240,10 @@ describe('questions on the issue', () => {
     await intake.pull();
     expect(posted).toHaveLength(1);
 
-    comments.push({ body: `#sf-a${String(sequence)} it is src/pages/index.tsx`, html_url: 'https://github.com/chef/tasks/issues/7#issuecomment-9' });
+    comments.push({
+      body: `#sf-a${String(sequence)}-test-hub it is src/pages/index.tsx`,
+      html_url: 'https://github.com/chef/tasks/issues/7#issuecomment-9',
+    });
     await intake.pull();
     expect(store.getStory(storyId).events).toContainEqual(
       expect.objectContaining({ type: 'HumanAnswered', payload: { sequence, answer: 'it is src/pages/index.tsx' } }),
@@ -261,8 +266,9 @@ describe('questions on the issue', () => {
 
     comments = [
       { body: 'no tag here', html_url: 'u1' },
-      { body: `#sf-a${String(sequence)}`, html_url: 'u2' },
-      { body: `#sf-a${String(sequence + 100)} wrong sequence`, html_url: 'u3' },
+      { body: `#sf-a${String(sequence)}-test-hub`, html_url: 'u2' },
+      { body: `#sf-a${String(sequence + 100)}-test-hub wrong sequence`, html_url: 'u3' },
+      { body: `#sf-a${String(sequence)}-other-hub another hub's answer`, html_url: 'u4' },
     ];
     pages = [[]];
     await intake.pull();

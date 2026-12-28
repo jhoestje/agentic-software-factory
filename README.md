@@ -110,10 +110,12 @@ Each issue is imported once. Later edits on GitHub are not picked up. `GET /inta
 shows the latest pull, including ready items that were skipped and why.
 
 The only thing the Hub writes to GitHub is issue comments. When a story needs a
-human, the question is posted on its issue tagged `#sf-q<sequence>`; a reply
-comment starting `#sf-a<sequence>` feeds the answer back into the pipeline on the
-next pull. Comments without the tag are ignored, so normal discussion is never
-read as an answer. The posted comment link is kept in the story's history
+human, the question is posted on its issue tagged `#sf-q<sequence>-<hub>`; a reply
+comment starting `#sf-a<sequence>-<hub>` feeds the answer back into the pipeline
+on the next pull. `<hub>` is `HUB_ID`, or the machine's hostname — it names which
+hub asked, and keeps answers from reaching the wrong one when several hubs watch
+the same repository. Comments without the tag are ignored, so normal discussion is
+never read as an answer. The posted comment link is kept in the story's history
 (`QuestionPosted`).
 
 | Package | Contents |

@@ -15,8 +15,9 @@
   or a stored story state field; add an optional field or a new event type.
 - GitHub intake: `src/github-intake.ts` in the Hub reads the project and submits
   stories. Its only write to GitHub is issue comments: it posts a story's open
-  question (`#sf-q<sequence>`) and takes a reply starting `#sf-a<sequence>` as the
-  answer. The token must never reach a log, an event, an API response or an agent.
+  question (`#sf-q<sequence>-<hub>`) and takes a reply starting `#sf-a<sequence>-<hub>`
+  as the answer, where `<hub>` is `HUB_ID` or the hostname. The token must never
+  reach a log, an event, an API response or an agent.
 - `packages/agent-runtime`: `src/agent.ts` is the register/claim/report loop,
   `src/roles.ts` maps a role to the code that does its work. `src/harness.ts`
   loads a role's `agents/<role>` folder and `src/model-role.ts` runs it through

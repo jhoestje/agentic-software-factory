@@ -1,4 +1,5 @@
 import type { IntakePull, IntakeStatus } from '@factory/shared';
+import { hostname } from 'node:os';
 import { z } from 'zod';
 import { ConfigWatcher, loadConfig, messageOf } from './config-file.js';
 import type { LimitsSource } from './limits.js';
@@ -17,6 +18,12 @@ export const intakeSchema = z.strictObject({
   labels: z.array(z.string().min(1)).min(1),
   /** The repositories the factory may work on. Issues from any other repository are skipped. */
   repositories: z.array(z.string().regex(/^[\w.-]+\/[\w.-]+$/, 'use owner/name')).min(1),
+  /**
+   * Names this hub in the question/answer comment tags (`#sf-q<seq>-<hub>`), so several
+   * hubs on the same repository can be told apart. Defaults to the machine's hostname.
+   * Changing it strands open questions — earlier comments keep their old tag.
+   */
+  hub_id: z.string().min(1).optional(),
   poll_seconds: z.number().int().min(30).default(60),
 });
 export type IntakeConfig = z.infer<typeof intakeSchema>;
@@ -114,9 +121,9 @@ interface Comment {
   html_url: string;
 }
 
-/** Marks the question comment; the human answers with `#sf-a<sequence>` and the answer text after it. */
-const questionTag = (sequence: number) => `#sf-q${String(sequence)}`;
-const answerTag = (sequence: number) => `#sf-a${String(sequence)}`;
+/** Tags carry the hub id — `#sf-q11-john-pc` — so answers never reach the wrong hub. */
+const questionTag = (sequence: number, hub: string) => `#sf-q${String(sequence)}-${hub}`;
+const answerTag = (sequence: number, hub: string) => `#sf-a${String(sequence)}-${hub}`;
 
 /**
  * Pulls ready issues from a GitHub project and submits each one once as a story.
@@ -134,6 +141,12 @@ export class GitHubIntake {
   constructor(options: IntakeOptions) {
     this.#options = options;
     this.#log = options.log ?? console.log;
+  }
+
+  /** This hub's name in comment tags: `hub_id` from the intake file, else the hostname. */
+  get id(): string {
+    const raw = this.#options.config.current.hub_id ?? hostname();
+    return raw.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-').replaceAll(/^-+|-+$/g, '') || 'hub';
   }
 
   get status(): IntakeStatus {
@@ -196,7 +209,7 @@ export class GitHubIntake {
     const { store } = this.#options;
     for (const { storyId, question, repository, number } of store.askingStories()) {
       try {
-        const tag = answerTag(question.sequence);
+        const tag = answerTag(question.sequence, this.id);
         const path = `/repos/${repository}/issues/${String(number)}/comments`;
         const posted = store
           .getStory(storyId)
@@ -207,7 +220,7 @@ export class GitHubIntake {
         if (!posted) {
           const { html_url: url } = await this.#rest<Comment>('POST', path, {
             body: [
-              `**${questionTag(question.sequence)}** The software factory needs your input at the ${question.stage} stage:`,
+              `**${questionTag(question.sequence, this.id)}** — the software factory hub \`${this.id}\` needs your input at the ${question.stage} stage:`,
               '',
               question.text,
               '',
