@@ -6,7 +6,6 @@ import {
   job,
   type RoleView,
   roleView,
-  type StoryView,
   storyView,
 } from '@factory/shared';
 import { useCallback, useEffect, useState } from 'react';

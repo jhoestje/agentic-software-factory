@@ -13,11 +13,14 @@
   `src/story-log.ts` holds the SQL. `HubStore` owns every transaction and records
   all story events through `#record`. Never change the meaning of a released event
   or a stored story state field; add an optional field or a new event type.
-- GitHub intake: `src/github-intake.ts` in the Hub reads the project and submits
-  stories. Its only write to GitHub is issue comments: it posts a story's open
-  question (`#sf-ask-<sequence>-<hub>`) and takes a reply starting `#sf-reply-<sequence>-<hub>`
-  as the answer, where `<hub>` is `hub_id` in the intake file or the hostname. The
-  token must never reach a log, an event, an API response or an agent.
+- Story intake: `src/github-intake.ts`, `src/monday-intake.ts` and
+  `src/azuredevops-intake.ts` pull ready items from GitHub Projects, monday.com
+  boards and Azure DevOps WIQL queries; `src/intake.ts` (`CompositeIntake`) runs
+  whichever ones are configured together. `src/comments.ts` shares the
+  `#sf-ask-<sequence>-<hub>` / `#sf-reply-<sequence>-<hub>` / `#sf-got-<sequence>-<hub>`
+  question/answer comment protocol across all three (each provider's only write).
+  Tokens (`HUB_GITHUB_TOKEN`, `HUB_MONDAY_TOKEN`, `HUB_ADO_TOKEN`) must never
+  reach a log, an event, an API response or an agent.
 - `packages/agent-runtime`: `src/agent.ts` is the register/claim/report loop,
   `src/roles.ts` maps a role to the code that does its work. `src/harness.ts`
   loads a role's `agents/<role>` folder and `src/model-role.ts` runs it through

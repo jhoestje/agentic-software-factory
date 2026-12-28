@@ -380,14 +380,13 @@ export class HubStore {
     return this.#stories.list();
   }
 
-  /** Stories from GitHub issues with an open question, for posting and collecting comments. */
-  askingStories(): { storyId: string; question: StoryQuestion; repository: string; number: number }[] {
-    const asking: { storyId: string; question: StoryQuestion; repository: string; number: number }[] = [];
+  /** Stories with an open question that came from an outside source, for posting and collecting comments. */
+  askingStories(): { storyId: string; question: StoryQuestion; source: StorySource }[] {
+    const asking: { storyId: string; question: StoryQuestion; source: StorySource }[] = [];
     for (const story of this.#stories.list()) {
-      const { source } = story;
-      if (!story.needsHuman || source?.type !== 'github-issue' || !source.number) continue;
+      if (!story.needsHuman || !story.source) continue;
       const question = this.#stories.latestRun(story.id)?.state.question;
-      if (question) asking.push({ storyId: story.id, question, repository: source.repository, number: source.number });
+      if (question) asking.push({ storyId: story.id, question, source: story.source });
     }
     return asking;
   }

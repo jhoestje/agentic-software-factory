@@ -2,19 +2,28 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
+import { AdoIntake, AdoIntakeWatcher } from './azuredevops-intake.js';
 import { GitHubIntake, IntakeWatcher } from './github-intake.js';
+import { CompositeIntake, type Intake } from './intake.js';
 import { LimitsWatcher } from './limits.js';
+import { MondayIntake, MondayIntakeWatcher } from './monday-intake.js';
 import { RepoStore } from './repos.js';
 import { HubStore } from './store.js';
 
-// The Hub refuses to start when the limits file is missing or unusable, or when the optional intake file is unusable.
+// The Hub refuses to start when the limits file is missing or unusable, or when a present intake file is unusable.
 const limitsPath = resolve(process.env.HUB_LIMITS ?? 'config/policies/limits.yaml');
-const intakePath = resolve(process.env.HUB_GITHUB_INTAKE ?? 'config/intake/github.yaml');
+const githubPath = resolve(process.env.HUB_GITHUB_INTAKE ?? 'config/intake/github.yaml');
+const mondayPath = resolve(process.env.HUB_MONDAY_INTAKE ?? 'config/intake/monday.yaml');
+const adoPath = resolve(process.env.HUB_ADO_INTAKE ?? 'config/intake/azuredevops.yaml');
 let limits: LimitsWatcher;
-let intakeConfig: IntakeWatcher | undefined;
+let githubConfig: IntakeWatcher | undefined;
+let mondayConfig: MondayIntakeWatcher | undefined;
+let adoConfig: AdoIntakeWatcher | undefined;
 try {
   limits = new LimitsWatcher(limitsPath);
-  if (existsSync(intakePath)) intakeConfig = new IntakeWatcher(intakePath);
+  if (existsSync(githubPath)) githubConfig = new IntakeWatcher(githubPath);
+  if (existsSync(mondayPath)) mondayConfig = new MondayIntakeWatcher(mondayPath);
+  if (existsSync(adoPath)) adoConfig = new AdoIntakeWatcher(adoPath);
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
@@ -24,15 +33,35 @@ const databasePath = resolve(process.env.HUB_DB ?? 'data/hub.sqlite');
 mkdirSync(dirname(databasePath), { recursive: true });
 
 const store = new HubStore(databasePath, { crashRetries: limits.current.crash_retries });
-const token = process.env.HUB_GITHUB_TOKEN;
-const intake = intakeConfig && token ? new GitHubIntake({ store, limits, config: intakeConfig, token }) : undefined;
+const providers: { name: string; intake: Intake }[] = [];
+const missing: string[] = [];
+if (githubConfig) {
+  const token = process.env.HUB_GITHUB_TOKEN;
+  if (token) providers.push({ name: 'GitHub', intake: new GitHubIntake({ store, limits, config: githubConfig, token }) });
+  else missing.push(`${githubPath} needs HUB_GITHUB_TOKEN`);
+}
+if (mondayConfig) {
+  const token = process.env.HUB_MONDAY_TOKEN;
+  if (token) providers.push({ name: 'monday.com', intake: new MondayIntake({ store, limits, config: mondayConfig, token }) });
+  else missing.push(`${mondayPath} needs HUB_MONDAY_TOKEN`);
+}
+if (adoConfig) {
+  const token = process.env.HUB_ADO_TOKEN;
+  if (token) providers.push({ name: 'Azure DevOps', intake: new AdoIntake({ store, limits, config: adoConfig, token }) });
+  else missing.push(`${adoPath} needs HUB_ADO_TOKEN`);
+}
+const intake = providers.length > 0 ? new CompositeIntake(providers.map(({ intake }) => intake)) : undefined;
 const repos =
-  intakeConfig &&
+  (githubConfig ?? mondayConfig ?? adoConfig) &&
   new RepoStore({
     dir: resolve(dirname(databasePath), 'repos'),
     worktrees: process.env.HUB_WORKTREES ? resolve(process.env.HUB_WORKTREES) : undefined,
-    allowed: () => intakeConfig.current.repositories,
-    token,
+    allowed: () => [
+      ...(githubConfig?.current.repositories ?? []),
+      ...(mondayConfig?.current.repository ? [mondayConfig.current.repository] : []),
+      ...(adoConfig?.current.repository ? [adoConfig.current.repository] : []),
+    ],
+    token: process.env.HUB_GITHUB_TOKEN,
   });
 const app = buildApp(store, { webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)), limits, intake, repos });
 const sweep = setInterval(() => {
@@ -49,8 +78,10 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => 
 const address = await app.listen({ host: '127.0.0.1', port: Number(process.env.HUB_PORT ?? 4100) });
 console.log(`Hub listening on ${address}, database ${databasePath}, limits ${limitsPath}`);
 if (intake) {
-  console.log(`Pulling stories from GitHub with ${intakePath} as hub ${intake.id}, worktrees in ${process.env.HUB_WORKTREES ?? resolve(dirname(databasePath), 'repos', 'worktrees')}`);
+  const names = providers.map(({ name, intake: provider }) => `${name} as hub ${provider.id}`).join(', ');
+  console.log(`Pulling stories from ${names}, worktrees in ${process.env.HUB_WORKTREES ?? resolve(dirname(databasePath), 'repos', 'worktrees')}`);
+  for (const entry of missing) console.log(`Not set up: ${entry}`);
   void intake.start();
 } else {
-  console.log(`Not pulling stories from GitHub: ${intakeConfig ? 'HUB_GITHUB_TOKEN is not set' : `${intakePath} does not exist`}`);
+  console.log(`Not pulling stories: ${missing.join('; ') || 'no intake file exists'}`);
 }

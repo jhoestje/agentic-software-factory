@@ -119,6 +119,23 @@ never read as an answer. When an answer is picked up, the Hub confirms it on the
 issue with a `#sf-got-<sequence>-<hub>` comment. The posted question link is kept in
 the story's history (`QuestionPosted`).
 
+### monday.com and Azure DevOps intake
+
+The Hub can also pull stories and sync the same `#sf-ask` / `#sf-reply` / `#sf-got`
+comment protocol with monday.com and Azure DevOps — alone or alongside GitHub:
+
+- **monday.com:** copy [`monday.example.yaml`](config/intake/monday.example.yaml) to
+  `config/intake/monday.yaml` (or set `HUB_MONDAY_INTAKE`), set `HUB_MONDAY_TOKEN`
+  in `.env`. Pulls items whose status column matches `ready_value`; posts questions
+  and reads answers as item updates.
+- **Azure DevOps:** copy [`azuredevops.example.yaml`](config/intake/azuredevops.example.yaml)
+  to `config/intake/azuredevops.yaml` (or set `HUB_ADO_INTAKE`), set `HUB_ADO_TOKEN`
+  (a PAT with Work Items read & write) in `.env`. Runs the configured WIQL query
+  to pull ready work items; posts questions and reads answers as work item comments.
+
+Both accept an optional `repository: owner/name` so roles still get a code snapshot
+and worktree when `HUB_GITHUB_TOKEN` is set.
+
 | Package | Contents |
 |---------|----------|
 | [`packages/shared`](packages/shared) | Request and response schemas used by the other packages |

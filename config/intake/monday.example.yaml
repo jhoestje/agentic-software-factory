@@ -1,0 +1,21 @@
+# Which monday.com items the Hub pulls as stories. To switch it on, copy this
+# file to monday.yaml, fill it in and set HUB_MONDAY_TOKEN (see README.md).
+
+# The board's numeric id — it is in the board's address, .../boards/1234567.
+board: 1234567
+
+# The status column id (hover the column header or check the API column list,
+# e.g. `status` or `status_1`) and the label text that means the item is ready.
+ready_column: status
+ready_value: Ready for Dev
+
+# The repository whose code the items touch, as owner/name. Optional — set it so
+# roles get a code snapshot.
+# repository: your-name/your-repository
+
+# Names this hub in the question/answer comment tags on items
+# (#sf-ask-<seq>-<hub>). Defaults to the machine's hostname.
+# hub_id: my-hub
+
+# How often to look, in seconds; at least 30.
+poll_seconds: 60

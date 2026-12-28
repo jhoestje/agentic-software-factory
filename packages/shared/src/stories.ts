@@ -19,13 +19,34 @@ export const storySubmitRequest = z.strictObject({
 export type StorySubmitRequest = z.infer<typeof storySubmitRequest>;
 
 /** The GitHub issue a story came from. Its repository, as `owner/name`, holds the code to modify. */
-export const storySource = z.strictObject({
+const githubIssueSource = z.strictObject({
   type: z.literal('github-issue'),
   id: z.string().min(1),
   url: z.url(),
   repository: z.string().min(1),
   number: z.number().int().positive(),
 });
+/** A monday.com item. `item` is its numeric id as text; `repository` names the code to modify, or null. */
+const mondayItemSource = z.strictObject({
+  type: z.literal('monday-item'),
+  id: z.string().min(1),
+  url: z.url(),
+  board: z.string().min(1),
+  item: z.string().min(1),
+  repository: z.string().min(1).nullable(),
+});
+/** An Azure DevOps work item. `repository` names the code to modify, or null. */
+const azureWorkItemSource = z.strictObject({
+  type: z.literal('azure-workitem'),
+  id: z.string().min(1),
+  url: z.url(),
+  organization: z.string().min(1),
+  project: z.string().min(1),
+  workItem: z.number().int().positive(),
+  repository: z.string().min(1).nullable(),
+});
+/** Where a story came from — a GitHub issue, a monday.com item or an Azure DevOps work item. */
+export const storySource = z.discriminatedUnion('type', [githubIssueSource, mondayItemSource, azureWorkItemSource]);
 export type StorySource = z.infer<typeof storySource>;
 
 /** A story as the API shows it. */

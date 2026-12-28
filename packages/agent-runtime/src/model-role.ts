@@ -6,7 +6,7 @@ import type { Harness } from './harness.js';
 import type { HubClient } from './hub-client.js';
 
 const withSource = z.object({
-  source: z.object({ repository: z.string() }).partial().optional(),
+  source: z.object({ repository: z.string().nullish() }).optional(),
   commit: z.string().optional(),
 });
 

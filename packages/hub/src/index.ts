@@ -1,5 +1,9 @@
 export { buildApp } from './app.js';
+export { AdoIntake, AdoIntakeWatcher, adoIntakeSchema, type AdoIntakeConfig } from './azuredevops-intake.js';
+export { type ChannelComment, type CommentChannel, syncQuestions } from './comments.js';
 export { GitHubIntake, type IntakeConfig, IntakeWatcher, intakeSchema } from './github-intake.js';
+export { CompositeIntake, type Intake } from './intake.js';
+export { MondayIntake, type MondayIntakeConfig, MondayIntakeWatcher, mondayIntakeSchema } from './monday-intake.js';
 export { LimitsWatcher, loadLimits, type Limits, type LimitsSource, limitsSchema } from './limits.js';
 export { type RepoOptions, RepoStore } from './repos.js';
 export { HubStore, StoreError, type StoreOptions, migrations } from './store.js';

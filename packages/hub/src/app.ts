@@ -19,7 +19,7 @@ import {
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { z, ZodError } from 'zod';
-import { type GitHubIntake } from './github-intake.js';
+import { type Intake } from './intake.js';
 import { type LimitsSource } from './limits.js';
 import { type RepoStore } from './repos.js';
 import { roleCatalog } from './role-catalog.js';
@@ -37,7 +37,7 @@ export function buildApp(
     limits,
     intake,
     repos,
-  }: { webRoot?: string; limits: LimitsSource; intake?: GitHubIntake | undefined; repos?: RepoStore | undefined },
+  }: { webRoot?: string; limits: LimitsSource; intake?: Intake | undefined; repos?: RepoStore | undefined },
 ): FastifyInstance {
   const app = Fastify();
   if (webRoot) app.register(fastifyStatic, { root: webRoot });
@@ -88,7 +88,8 @@ export function buildApp(
   });
 
   const repoOf = (job: Job): string => {
-    const { source } = z.object({ source: z.object({ repository: z.string() }) }).parse(job.payload);
+    const { source } = z.object({ source: z.object({ repository: z.string().nullable() }) }).parse(job.payload);
+    if (!source.repository) throw new StoreError(400, 'The story does not name a repository');
     return source.repository;
   };
   app.post('/jobs/:id/workspace', async (request) => {
@@ -119,7 +120,7 @@ export function buildApp(
 
   app.get('/intake', (): IntakeStatus => intake?.status ?? { configured: false, lastPull: null });
   app.post('/intake/pull', () => {
-    if (!intake) throw new StoreError(409, 'GitHub intake is not set up');
+    if (!intake) throw new StoreError(409, 'No intake is set up');
     return intake.pull();
   });
 

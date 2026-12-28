@@ -1,0 +1,22 @@
+# Which Azure DevOps work items the Hub pulls as stories. To switch it on, copy
+# this file to azuredevops.yaml, fill it in and set HUB_ADO_TOKEN — a personal
+# access token with Work Items read + read & write scope (see README.md).
+
+# The organization and project, from https://dev.azure.com/<organization>/<project>.
+organization: your-organization
+project: YourProject
+
+# The WIQL query that picks ready work items — keep it flat (a plain SELECT of
+# ids, no tree/link queries).
+wiql: SELECT [System.Id] FROM WorkItems WHERE [System.Tags] CONTAINS 'factory' AND [System.State] = 'Ready'
+
+# The repository whose code the items touch, as owner/name. Optional — set it so
+# roles get a code snapshot.
+# repository: your-name/your-repository
+
+# Names this hub in the question/answer comment tags on items
+# (#sf-ask-<seq>-<hub>). Defaults to the machine's hostname.
+# hub_id: my-hub
+
+# How often to look, in seconds; at least 30.
+poll_seconds: 60

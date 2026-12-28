@@ -1,9 +1,10 @@
-import type { IntakePull, IntakeStatus } from '@factory/shared';
+import type { IntakePull, IntakeStatus, StorySource } from '@factory/shared';
 import { hostname } from 'node:os';
 import { z } from 'zod';
+import { syncQuestions, type CommentChannel } from './comments.js';
 import { ConfigWatcher, loadConfig, messageOf } from './config-file.js';
 import type { LimitsSource } from './limits.js';
-import { StoreError, type HubStore } from './store.js';
+import type { HubStore } from './store.js';
 
 const projectUrl = /^https:\/\/github\.com\/(users|orgs)\/([\w-]+)\/projects\/(\d+)(?:[/?#].*)?$/;
 
@@ -121,13 +122,6 @@ interface Comment {
   html_url: string;
 }
 
-/** Tags carry the hub id — `#sf-ask-11-john-pc` — so answers never reach the wrong hub. */
-const questionTag = (sequence: number, hub: string) => `#sf-ask-${String(sequence)}-${hub}`;
-const answerTag = (sequence: number, hub: string) => `#sf-reply-${String(sequence)}-${hub}`;
-// Questions posted before the tags got words asked for `#sf-a<seq>-<hub>` replies — keep matching them.
-const legacyAnswerTag = (sequence: number, hub: string) => `#sf-a${String(sequence)}-${hub}`;
-const pickedTag = (sequence: number, hub: string) => `#sf-got-${String(sequence)}-${hub}`;
-
 /**
  * Pulls ready issues from a GitHub project and submits each one once as a story.
  * The only write to GitHub is issue comments: a story's open question is posted
@@ -136,6 +130,7 @@ const pickedTag = (sequence: number, hub: string) => `#sf-got-${String(sequence)
 export class GitHubIntake {
   readonly #options: IntakeOptions;
   readonly #log: (message: string) => void;
+  readonly #comments: CommentChannel;
   #lastPull: IntakePull | null = null;
   #pulling: Promise<IntakePull> | undefined;
   #timer: NodeJS.Timeout | undefined;
@@ -144,6 +139,22 @@ export class GitHubIntake {
   constructor(options: IntakeOptions) {
     this.#options = options;
     this.#log = options.log ?? console.log;
+    this.#comments = {
+      sourceType: 'github-issue',
+      post: async (source, body) => {
+        const issue = githubSource(source);
+        const { html_url } = await this.#rest<Comment>('POST', `/repos/${issue.repository}/issues/${String(issue.number)}/comments`, { body });
+        return html_url;
+      },
+      list: async (source) => {
+        const issue = githubSource(source);
+        const comments = await this.#rest<Comment[]>(
+          'GET',
+          `/repos/${issue.repository}/issues/${String(issue.number)}/comments?per_page=100`,
+        );
+        return comments.map(({ body, html_url: url }) => ({ body, url }));
+      },
+    };
   }
 
   /** This hub's name in comment tags: `hub_id` from the intake file, else the hostname. */
@@ -202,59 +213,9 @@ export class GitHubIntake {
       result.error = messageOf(error);
       if (result.error !== this.#lastPull?.error) this.#log(`GitHub intake failed: ${result.error}`);
     }
-    await this.#syncQuestions();
+    await syncQuestions(store, this.#comments, this.id, this.#log);
     this.#lastPull = result;
     return result;
-  }
-
-  /** Posts each GitHub story's open question once, then feeds tagged reply comments back as answers. */
-  async #syncQuestions(): Promise<void> {
-    const { store } = this.#options;
-    for (const { storyId, question, repository, number } of store.askingStories()) {
-      try {
-        const tags = [answerTag(question.sequence, this.id), legacyAnswerTag(question.sequence, this.id)];
-        const path = `/repos/${repository}/issues/${String(number)}/comments`;
-        const posted = store
-          .getStory(storyId)
-          .events.some(
-            ({ type, payload }) =>
-              type === 'QuestionPosted' && (payload as { question?: number }).question === question.sequence,
-          );
-        if (!posted) {
-          const { html_url: url } = await this.#rest<Comment>('POST', path, {
-            body: [
-              `**${questionTag(question.sequence, this.id)}** — the software factory hub \`${this.id}\` needs your input at the ${question.stage} stage:`,
-              '',
-              question.text,
-              '',
-              `Reply to this issue with a comment starting \`${tags[0]}\` followed by your answer — it may span several lines.`,
-            ].join('\n'),
-          });
-          store.recordQuestionPosted(storyId, question.sequence, url);
-          this.#log(`Posted the question of story ${storyId} on ${repository}#${String(number)}: ${url}`);
-        }
-        for (const reply of await this.#rest<Comment[]>('GET', `${path}?per_page=100`)) {
-          const body = reply.body?.trimStart();
-          // The comment must start with the tag — the question comment mentions it mid-text.
-          const tag = tags.find((candidate) => body?.startsWith(candidate));
-          if (!body || !tag) continue;
-          const answer = body.slice(tag.length).trim();
-          if (!answer) continue;
-          try {
-            store.answerStory(storyId, { sequence: question.sequence, answer });
-            this.#log(`Answered the question of story ${storyId} from ${reply.html_url}: ${answer.slice(0, 60)}`);
-            await this.#rest<Comment>('POST', path, {
-              body: `**${pickedTag(question.sequence, this.id)}** — the software factory hub \`${this.id}\` picked up your answer for processing.`,
-            });
-          } catch (error) {
-            if (!(error instanceof StoreError && error.statusCode === 409)) throw error;
-          }
-          break;
-        }
-      } catch (error) {
-        this.#log(`Could not sync the question of story ${storyId}: ${messageOf(error)}`);
-      }
-    }
   }
 
   async #rest<T>(method: string, path: string, body?: object): Promise<T> {
@@ -298,6 +259,12 @@ export class GitHubIntake {
     if (!response.ok) throw new Error(`GitHub answered with status ${String(response.status)}`);
     return page.parse(await response.json());
   }
+}
+
+/** Narrows a story source to the GitHub variant this channel serves. */
+function githubSource(source: StorySource): Extract<StorySource, { type: 'github-issue' }> {
+  if (source.type !== 'github-issue') throw new Error(`The channel cannot comment on a ${source.type}`);
+  return source;
 }
 
 /** Returns the issue when it may become a story, or else the reason it may not. */
