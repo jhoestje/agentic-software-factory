@@ -17,7 +17,9 @@ const withSource = z.object({
  * stage's result shape; the Hub still checks the reported result. What was
  * sent and returned is recorded in the story's events.
  */
-export function modelRole(harness: Harness, provider: ModelProvider, model: string, hub?: HubClient): RoleHandler {
+export function modelRole(
+  harness: Harness, provider: ModelProvider, model: string, hub?: HubClient, evidence = '',
+): RoleHandler {
   return async (job, signal, tools) => {
     const stage = workStage.safeParse(job.type);
     if (!stage.success) throw new Error(`A ${harness.role} agent cannot work on a ${job.type} job`);
@@ -26,7 +28,7 @@ export function modelRole(harness: Harness, provider: ModelProvider, model: stri
       { role: 'system', content: harness.systemPrompt },
       {
         role: 'user',
-        content: `Do this job and reply with only the result JSON.\n\n${JSON.stringify({ type: job.type, payload: job.payload })}${await repoSection(job, hub)}`,
+        content: `Do this job and reply with only the result JSON.\n\n${JSON.stringify({ type: job.type, payload: job.payload })}${await repoSection(job, hub)}${evidence}`,
       },
     ];
     const ask = () => provider.structured(model, messages, z.toJSONSchema(expected), signal);

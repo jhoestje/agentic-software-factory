@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import type { CommitChange, RepoContext, WorkspaceView } from '@factory/shared';
+import { type CommitChange, gitCommitSha, type RepoContext, type WorkspaceView } from '@factory/shared';
 import { StoreError } from './store.js';
 
 const exec = promisify(execFile);
@@ -76,10 +76,7 @@ export class RepoStore {
 
   /** The diff one commit makes, so the verifier can judge the actual change. */
   async change(name: string, sha: string): Promise<CommitChange> {
-    if (!/^[0-9a-f]{40}$/.test(sha)) throw new StoreError(400, 'Use the full commit sha');
-    const dir = await this.#cloneOf(name);
-    const kind = (await this.#git(dir, 'cat-file', '-t', sha).catch(() => '')).trim();
-    if (kind !== 'commit') throw new StoreError(404, `${sha} is not a commit of ${name}`);
+    const dir = await this.#commitDirectory(name, sha);
     const subject = (await this.#git(dir, 'show', '-s', '--format=%s', sha)).trim();
     const diff = await this.#git(dir, 'show', '--format=', '--patch', '--stat', sha);
     const cut = diff.length > maxDiffBytes;
@@ -90,7 +87,27 @@ export class RepoStore {
   async workspace(jobId: number, name: string): Promise<WorkspaceView> {
     const dir = await this.#cloneOf(name);
     const sha = (await this.#git(dir, 'rev-parse', 'HEAD')).trim();
-    const path = join(this.#options.worktrees ?? join(this.#options.dir, 'worktrees'), `job-${String(jobId)}`);
+    return this.#workspaceAt(dir, name, `job-${String(jobId)}`, sha);
+  }
+
+  async verificationWorkspace(jobId: number, attempt: number, name: string, sha: string): Promise<WorkspaceView> {
+    const dir = await this.#commitDirectory(name, sha);
+    const view = await this.#workspaceAt(dir, name, `verify-${String(jobId)}-${String(attempt)}`, sha);
+    if ((await this.#git(view.path, 'rev-parse', 'HEAD')).trim() !== sha)
+      throw new StoreError(409, 'The verification worktree is not at the requested commit');
+    return view;
+  }
+
+  async #commitDirectory(name: string, sha: string): Promise<string> {
+    if (!gitCommitSha.safeParse(sha).success) throw new StoreError(400, 'Use the full commit sha');
+    const dir = await this.#cloneOf(name);
+    const commit = (await this.#git(dir, 'rev-parse', '--verify', `${sha}^{commit}`).catch(() => '')).trim();
+    if (commit !== sha) throw new StoreError(404, `${sha} is not a commit of ${name}`);
+    return dir;
+  }
+
+  async #workspaceAt(dir: string, name: string, folder: string, sha: string): Promise<WorkspaceView> {
+    const path = join(this.#options.worktrees ?? join(this.#options.dir, 'worktrees'), folder);
     if (!existsSync(path)) await this.#git(dir, 'worktree', 'add', '--detach', path, sha);
     return { path, repository: name, sha };
   }
@@ -136,7 +153,10 @@ export class RepoStore {
     // The token travels in the environment, never in argv: it must not appear in a process list or an error message.
     // GIT_TERMINAL_PROMPT and an empty credential.helper keep git from stalling on a prompt when auth fails.
     const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
-    if (this.#options.token) {
+    delete env.HUB_GITHUB_TOKEN;
+    delete env.HUB_MONDAY_TOKEN;
+    delete env.HUB_ADO_TOKEN;
+    if (this.#options.token && (args[0] === 'fetch' || args[0] === 'clone')) {
       env.GIT_CONFIG_COUNT = '2';
       env.GIT_CONFIG_KEY_0 = 'http.extraHeader';
       env.GIT_CONFIG_VALUE_0 = `Authorization: Basic ${Buffer.from(`x-access-token:${this.#options.token}`).toString('base64')}`;

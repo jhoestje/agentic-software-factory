@@ -43,7 +43,7 @@ const handler: RoleHandler = (job) => {
   return Promise.resolve(script[job.type as WorkStage](job));
 };
 const startAgents = () => {
-  for (const role of ['chief-of-staff', 'architect', 'developer', 'verifier'])
+  for (const role of ['chief-of-staff', 'architect', 'critic', 'developer', 'verifier'])
     running.push(
       runAgent({
         hubUrl: `http://127.0.0.1:${String(port)}`,
@@ -93,6 +93,9 @@ it('takes a story to ready-for-review with each stage run once', async () => {
   startAgents();
   await until(id, { stage: 'ready-for-review', needsHuman: false });
   expect(workedStages()).toEqual(stages);
+  expect(worked.map(({ claimedBy }) => claimedBy)).toEqual([
+    'chief-of-staff-1', 'architect-1', 'critic-1', 'developer-1', 'verifier-1',
+  ]);
   expect(store.getStory(id).events.at(-1)).toMatchObject({ type: 'RunFinished', payload: { stage: 'ready-for-review' } });
   expect(store.listJobs('pending')).toEqual([]);
 });

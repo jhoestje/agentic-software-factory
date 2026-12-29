@@ -6,7 +6,7 @@ import { HubClient, HubRefusedError, HubUnavailableError } from './hub-client.js
 export interface JobTools {
   /** Records what the job sent to a model and its reply, in the story's events. Best effort: a recording failure is logged, not fatal. */
   readonly reportContext: (context: ModelContext) => Promise<void>;
-  /** Creates this job's worktree on the Hub. Only a development job gets one. */
+  /** Creates this development or verification job's worktree on the Hub. */
   readonly workspace: () => Promise<WorkspaceView>;
   /** Keeps the commit this job produced reachable, under refs/factory/jobs/<id>. */
   readonly pinCommit: (sha: string) => Promise<void>;

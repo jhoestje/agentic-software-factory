@@ -167,7 +167,9 @@ it('adds the commit diff when the job carries the change under review', async ()
 it('needs a model for model-backed roles, and knows echo', () => {
   expect(() => roleHandler('chief-of-staff')).toThrow('needs "model"');
   expect(() => roleHandler('architect')).toThrow('needs "model"');
+  expect(() => roleHandler('critic')).toThrow('needs "model"');
   expect(() => roleHandler('verifier')).toThrow('needs "model"');
+  expect(() => roleHandler('verifier', { model: 'm' })).toThrow('needs "hubUrl"');
   expect(() => roleHandler('chief-of-staff', { model: 'm', harness: harnessDir })).not.toThrow();
   expect(typeof roleHandler('echo')).toBe('function');
   expect(() => roleHandler('developer')).toThrow('needs "model"');
@@ -190,15 +192,17 @@ it('loads the architect harness and accepts a planning result', async () => {
   expect(result).toEqual(plan);
 });
 
-it('loads the verifier harness and accepts both its result shapes', async () => {
-  const dir = fileURLToPath(new URL('../../../agents/verifier', import.meta.url));
+it('loads the critic harness and accepts a plan review result', async () => {
+  const dir = fileURLToPath(new URL('../../../agents/critic', import.meta.url));
   const harness = loadHarness(dir);
-  expect(harness).toMatchObject({ role: 'verifier', version: 1 });
-  expect(harness.systemPrompt).toContain('Verifier');
+  expect(harness).toMatchObject({ role: 'critic', version: 1 });
+  expect(harness.systemPrompt).toContain('Critic');
   expect(harness.systemPrompt).toContain('Review a plan');
-  expect(harness.systemPrompt).toContain('Verify a change');
   const handler = modelRole(harness, fake({ outcome: 'rework', reasons: ['criterion 2 has no test'] }), 'm');
   expect(await handler(job('plan-review'), new AbortController().signal, tools())).toMatchObject({
     outcome: 'rework',
   });
+  await expect(roleHandler('critic', { model: 'm', harness: dir })(
+    job('verification'), new AbortController().signal, tools(),
+  )).rejects.toThrow('only takes plan-review');
 });

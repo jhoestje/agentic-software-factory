@@ -19,7 +19,7 @@ import { type Limits, limitsSchema } from './limits.js';
 export const stageRole: Record<WorkStage, string> = {
   triage: 'chief-of-staff',
   planning: 'architect',
-  'plan-review': 'verifier',
+  'plan-review': 'critic',
   development: 'developer',
   verification: 'verifier',
 };

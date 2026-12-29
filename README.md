@@ -16,7 +16,7 @@ architect or developer, and takes jobs for that role from the Hub.
 | Job queue that survives restarts | Stories in the web UI; for now they are only in the API |
 | Stories that move from stage to stage, ask the human and keep a full history | Pull requests for the finished change |
 | Stories pulled from a GitHub project | Containers around the commands a developer runs |
-| Local models through Ollama in chief of staff, architect, developer and verifier agents | Cloud model providers |
+| Local models through Ollama in chief of staff, architect, critic, developer and verifier agents | Cloud model providers |
 | Development in a Hub-made worktree, with allowed commands and a verify gate | Repositories served to agents beyond the intake list |
 | Agent registration, heartbeats and crash recovery, web UI for agents and jobs | |
 
@@ -217,19 +217,35 @@ pnpm agent config/agents/architect-local.json
 
 Its harness is [`agents/architect/`](agents/architect). It reads a snapshot
 of the repository — file list plus the useful files, capped in size — and
-marks whatever is still missing as assumptions; a separate verifier still has
+marks whatever is still missing as assumptions; a separate critic still has
 to approve the plan before development starts.
+
+### The critic
+
+The critic works only on `plan-review`, before development. It approves the
+architect's plan or sends it back with reasons; each criterion needs concrete
+steps and tests. Its harness is [`agents/critic/`](agents/critic).
+
+```sh
+pnpm agent config/agents/critic-local.json
+```
 
 ### The verifier
 
-The verifier is the independent check and works two job types:
+The verifier works only on `verification`, after the developer finishes. It
+runs the project's `verify` command independently in a separate detached
+worktree at the exact developer commit. For an application, configure a
+`verification.smoke` command and HTTP path in the project's YAML file. The
+verifier starts that command in the foreground on a temporary loopback port,
+checks for a successful HTTP response and stops the process. The command must
+honor `HOST` and `PORT` (also exposed as `SERVER_ADDRESS` and `SERVER_PORT` for
+Spring Boot). Use `verification.setup` for dependency installation or other
+setup in the fresh checkout.
 
-- `plan-review`: approves the plan or sends it back with reasons — every
-  criterion must map to concrete steps and tests.
-- `verification`: judges the finished change against every criterion. It sees
-  the repository snapshot plus the diff of the commit the developer produced,
-  so `evidence` on each check must point at the actual change. What a diff
-  cannot prove — a UI state, a live response — still goes back as a question.
+Failed tests or smoke checks send findings back to development. After the
+configured checks pass, the verifier judges every acceptance criterion using the
+diff and the check results. A smoke test is not a browser test; if the checks
+and diff do not prove a criterion, the verifier asks for the missing evidence.
 
 ```sh
 pnpm agent config/agents/verifier-local.json
@@ -237,7 +253,14 @@ pnpm agent config/agents/verifier-local.json
 
 Its harness is [`agents/verifier/`](agents/verifier). The workflow also
 refuses a `pass` that lacks a passed check for every criterion, so a
-rubber-stamp cannot get through even if a model tries one.
+rubber-stamp cannot get through even if a model tries one. Start both the
+critic and verifier to process the full workflow. Existing unfinished
+`plan-review` jobs are routed to the critic after upgrading the Hub.
+
+The `verification` section opts a project in to command execution by the
+verifier. The model cannot choose commands. As with development, commands
+run on the agent host, not in a sandbox; enable them only for trusted projects
+in a local test environment.
 
 ### The developer
 
@@ -287,7 +310,7 @@ it must stop when its abort signal fires.
 | GET | `/jobs`, `/jobs?state=pending`, `/jobs/:id` | Inspect the queue |
 | POST | `/jobs` | Queue a job |
 | POST | `/jobs/:id/context` | Record what a job sent a model and its reply |
-| POST | `/jobs/:id/workspace` | Create the job's worktree (development jobs only) |
+| POST | `/jobs/:id/workspace` | Create a development worktree or check out a story verification job's developer commit in a separate worktree |
 | POST | `/jobs/:id/workspace/commit` | Pin the commit a development job produced |
 | GET | `/repos/:owner/:name/context` | Read-only snapshot of an allowed repository: file list and contents |
 | GET | `/repos/:owner/:name/commits/:sha` | The diff one commit makes |

@@ -9,6 +9,14 @@ export const projectConfig = z.strictObject({
   verify: z.string().min(1),
   /** The commands a development job may run. */
   commands: z.array(z.string().min(1)).min(1),
+  verification: z.strictObject({
+    setup: z.array(z.string().min(1)).default([]),
+    smoke: z.strictObject({
+      start: z.string().min(1),
+      path: z.string().regex(/^\/(?!\/)[^\s\\#]*$/),
+      timeoutMs: z.number().int().min(100).max(10 * 60_000).default(120_000),
+    }).optional(),
+  }).optional(),
   /** Paths the developer may not change. */
   protected: z.array(z.string()).default([]),
   /** Conventions the model should follow, shown in its prompt. */

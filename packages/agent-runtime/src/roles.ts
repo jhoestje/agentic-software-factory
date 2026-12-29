@@ -4,6 +4,7 @@ import { loadHarness } from './harness.js';
 import { HubClient } from './hub-client.js';
 import { modelRole } from './model-role.js';
 import { OllamaModelProvider } from '@factory/model-provider';
+import { verifierRole } from './verifier.js';
 
 export interface RoleOptions {
   /** The model tag an Ollama-backed role uses, e.g. `gpt-oss:20b`. */
@@ -25,13 +26,29 @@ export function roleHandler(role: string, options: RoleOptions = {}): RoleHandle
       return (job) => Promise.resolve(job.payload);
     case 'chief-of-staff':
     case 'architect':
-    case 'verifier': {
+    case 'critic': {
       if (!options.model) throw new Error(`A ${role} agent needs "model" in its config file`);
-      return modelRole(
+      const handle = modelRole(
         loadHarness(options.harness ?? `agents/${role}`),
         new OllamaModelProvider(options.modelUrl),
         options.model,
         options.hubUrl === undefined ? undefined : new HubClient(options.hubUrl),
+      );
+      if (role !== 'critic') return handle;
+      return async (job, signal, tools) => {
+        if (job.type !== 'plan-review') throw new Error(`A critic only takes plan-review jobs; this is ${job.type}`);
+        return handle(job, signal, tools);
+      };
+    }
+    case 'verifier': {
+      if (!options.model) throw new Error(`A ${role} agent needs "model" in its config file`);
+      if (!options.hubUrl) throw new Error('A verifier agent needs "hubUrl" in its config file');
+      return verifierRole(
+        loadHarness(options.harness ?? `agents/${role}`),
+        new OllamaModelProvider(options.modelUrl),
+        options.model,
+        new HubClient(options.hubUrl),
+        options.projects ?? 'config/projects',
       );
     }
     case 'developer': {

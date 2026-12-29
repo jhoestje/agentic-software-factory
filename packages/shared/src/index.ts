@@ -3,6 +3,7 @@ import { z } from 'zod';
 export * from './stories.js';
 
 const name = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, 'use lowercase letters, digits and hyphens');
+export const gitCommitSha = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 
 export const registerRequest = z.strictObject({
   id: name,

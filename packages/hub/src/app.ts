@@ -96,7 +96,13 @@ export function buildApp(
     if (!repos) throw new StoreError(404, 'No repositories are set up');
     const { sessionId, attempt } = workspaceRequest.parse(request.body);
     const job = store.ownedJob(jobParams.parse(request.params).id, sessionId, attempt);
-    if (job.type !== 'development') throw new StoreError(400, 'Only a development job gets a workspace');
+    if (job.type === 'verification' && job.role === 'verifier' && job.storyId !== null) {
+      const { commit } = z.object({ commit: z.string() }).parse(job.payload);
+      const view = await repos.verificationWorkspace(job.id, attempt, repoOf(job), commit);
+      store.ownedJob(job.id, sessionId, attempt);
+      return view;
+    }
+    if (job.type !== 'development') throw new StoreError(400, 'This job does not get a workspace');
     const view = await repos.workspace(job.id, repoOf(job));
     store.recordWorkspace(job.id, { sessionId, attempt }, view.path);
     return view;
@@ -105,6 +111,7 @@ export function buildApp(
     if (!repos) throw new StoreError(404, 'No repositories are set up');
     const { sessionId, attempt, sha } = workspaceCommitRequest.parse(request.body);
     const job = store.ownedJob(jobParams.parse(request.params).id, sessionId, attempt);
+    if (job.type !== 'development') throw new StoreError(400, 'Only development jobs can pin commits');
     await repos.pin(job.id, repoOf(job), sha);
     return reply.code(204).send();
   });

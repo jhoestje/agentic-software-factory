@@ -1,10 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildApp, HubStore, type Limits } from '@factory/hub';
+import { buildApp, HubStore, type Limits, RepoStore } from '@factory/hub';
 import type { Job, JobOutcome, StoryDetail } from '@factory/shared';
 import Database from 'better-sqlite3';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const limits: Limits = {
   plan_reworks: 2,
@@ -51,6 +51,49 @@ const claim = (sessionId: string, id = 'chief-1'): Job => {
 };
 const history = () => store.getStory(storyId).events.map(({ type }) => type);
 const lastEvent = () => store.getStory(storyId).events.at(-1);
+
+it('lets only the verifier owning a story job check out its recorded commit, without allowing a pin', async () => {
+  store.importStory({ title: 'Repo story', description: 'D' }, {
+    type: 'github-issue', id: 'source-1', number: 1, url: 'https://example.com/issue/1', repository: 'chef/tasks',
+  }, limits);
+  const sha = 'a'.repeat(40);
+  for (const [role, result] of [
+    ['chief-of-staff', ready.result],
+    ['architect', { outcome: 'ready', plan: 'P' }],
+    ['critic', { outcome: 'approve', reasons: [] }],
+    ['developer', { outcome: 'ready', summary: 'done', commit: sha }],
+  ] satisfies [string, Job['result']][]) {
+    const sessionId = register(`agent-${role}`, role);
+    if (role === 'chief-of-staff') claim(sessionId, `agent-${role}`); // The source-less fixture story is first.
+    const { id, attempt } = claim(sessionId, `agent-${role}`);
+    store.report(id, { sessionId, attempt, outcome: { state: 'done', result } });
+  }
+  const sessionId = register('verifier-1', 'verifier');
+  const { id, attempt } = claim(sessionId, 'verifier-1');
+  const repos = new RepoStore({ dir: directory, allowed: () => ['chef/tasks'] });
+  const checkout = vi.spyOn(repos, 'verificationWorkspace').mockResolvedValue({ path: '/fresh', sha, repository: 'chef/tasks' });
+  const app = buildApp(store, { limits: { current: limits }, repos });
+  try {
+    const workspace = (jobId: number, session: string, claimAttempt: number) =>
+      app.inject({
+        method: 'POST', url: `/jobs/${String(jobId)}/workspace`, payload: { sessionId: session, attempt: claimAttempt },
+      });
+    expect((await workspace(id, register('other', 'verifier'), attempt)).statusCode).toBe(409);
+    expect(checkout).not.toHaveBeenCalled();
+    const response = await workspace(id, sessionId, attempt);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ path: '/fresh', sha });
+    expect(checkout).toHaveBeenCalledExactlyOnceWith(id, attempt, 'chef/tasks', sha);
+    expect((await app.inject({
+      method: 'POST', url: `/jobs/${String(id)}/workspace/commit`, payload: { sessionId, attempt, sha },
+    })).statusCode).toBe(400);
+    store.enqueue({ type: 'verification', role: 'verifier', payload: { commit: sha } });
+    const standalone = claim(sessionId, 'verifier-1');
+    expect((await workspace(standalone.id, sessionId, standalone.attempt)).statusCode).toBe(400);
+  } finally {
+    await app.close();
+  }
+});
 
 describe('history of a job', () => {
   it('records who claimed it, even after the agent registers again with another model', () => {

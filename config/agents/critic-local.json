@@ -1,0 +1,7 @@
+{
+  "id": "critic-local",
+  "role": "critic",
+  "model": "gpt-oss:20b",
+  "hubUrl": "http://127.0.0.1:4100",
+  "modelUrl": "http://127.0.0.1:11434"
+}

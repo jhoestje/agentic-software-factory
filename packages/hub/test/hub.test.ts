@@ -216,17 +216,23 @@ describe('migrations', () => {
     return path;
   };
 
-  it('moves critic agents and jobs to verifier when it starts on an older database', () => {
+  it('routes old pending plan reviews to the critic without moving verifier jobs or rewriting completed reviews', () => {
     const path = legacyDatabase(
       1,
       `INSERT INTO agents (id, role, model, config_hash, session_id, registered_at, last_seen)
        VALUES ('critic-1', 'critic', NULL, 'abc', NULL, 0, 0)`,
       `INSERT INTO queue (story_id, role_target, type, payload, state, created_at, updated_at)
-       VALUES (NULL, 'critic', 'plan-review', '{}', 'pending', 0, 0)`,
+       VALUES (NULL, 'critic', 'plan-review', '{}', 'pending', 0, 0),
+              (NULL, 'critic', 'plan-review', '{}', 'done', 0, 0),
+              (NULL, 'critic', 'verification', '{}', 'pending', 0, 0)`,
     );
     const migrated = new HubStore(path);
     expect(migrated.listAgents()).toMatchObject([{ id: 'critic-1', role: 'verifier' }]);
-    expect(migrated.listJobs()).toMatchObject([{ role: 'verifier' }]);
+    expect(migrated.listJobs()).toMatchObject([
+      { type: 'plan-review', state: 'pending', role: 'critic' },
+      { type: 'plan-review', state: 'done', role: 'verifier' },
+      { type: 'verification', state: 'pending', role: 'verifier' },
+    ]);
     migrated.close();
   });
 

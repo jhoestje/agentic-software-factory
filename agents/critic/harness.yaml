@@ -1,0 +1,12 @@
+role: critic
+version: 1
+instructions: instructions.md
+skills: [review-plan]
+policies: []
+checks: []
+access:
+  story: read
+  plan: read
+  repository: read
+  commands: none
+  network: none

@@ -5,6 +5,15 @@ verify: pnpm verify
 commands:
   - pnpm install --frozen-lockfile
   - pnpm verify
+# Optional opt-in for trusted projects. The verifier runs setup and then verify
+# in a separate checkout. A smoke command must stay in the foreground and
+# serve the configured path using the supplied HOST and PORT environment variables.
+verification:
+  setup:
+    - pnpm install --frozen-lockfile
+  # smoke:
+  #   start: pnpm start
+  #   path: /health
 protected:
   - .github/**
   - AGENTS.md

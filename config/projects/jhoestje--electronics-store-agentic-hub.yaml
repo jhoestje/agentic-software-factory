@@ -8,6 +8,10 @@ commands:
   - mvn -f backend/pom.xml -q test
   - npm --prefix frontend ci
   - npm --prefix frontend run build
+verification:
+  smoke:
+    start: mvn -f backend/pom.xml -q spring-boot:run
+    path: /api/products
 protected:
   - .github/**
 rules:

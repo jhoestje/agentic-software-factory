@@ -94,6 +94,8 @@ export const migrations = [
      WHERE run_id IS NOT NULL AND state IN ('pending', 'claimed');`,
   `ALTER TABLE stories ADD COLUMN source_id TEXT;
    CREATE UNIQUE INDEX one_story_per_source ON stories (source_id) WHERE source_id IS NOT NULL;`,
+  `UPDATE queue SET role_target = 'critic'
+   WHERE role_target = 'verifier' AND type = 'plan-review' AND state IN ('pending', 'claimed');`,
 ];
 
 interface AgentRow {

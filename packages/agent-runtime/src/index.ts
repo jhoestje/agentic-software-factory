@@ -5,3 +5,4 @@ export { HubClient, HubRefusedError, HubUnavailableError } from './hub-client.js
 export { modelRole } from './model-role.js';
 export { globToRegExp, loadProject, projectConfig } from './projects.js';
 export { roleHandler, type RoleOptions } from './roles.js';
+export { verifierRole } from './verifier.js';

@@ -11,11 +11,10 @@ Goal: a pass means proven, not plausible.
    repository snapshot. Read the diff before judging anything.
 2. Write one check per criterion: `criterion` is its number from 1, `passed`
    is honest, `evidence` points at what proves it — a file or hunk in the
-   diff, or the absence of a needed change.
+   diff, an independent test or a smoke check.
 3. `pass` requires every criterion checked and every check passed. `reject`
    requires at least one finding saying what to fix; findings go back to the
    developer, so make them actionable.
-4. You see the change but cannot run it. When a criterion can only be proven
-   by behavior the diff cannot show — a UI state, a live response — ask for
-   that evidence with a question instead of guessing. Never pass on the plan
-   or summary alone.
+4. A passing smoke check only proves the behavior it exercised. A successful
+   HTTP probe does not prove a browser interaction. Ask for missing evidence
+   instead of guessing. Never pass on the plan or summary alone.
