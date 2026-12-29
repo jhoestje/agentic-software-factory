@@ -7,16 +7,15 @@ A central **Hub** queues the work. Each **agent** has one role, such as
 architect or developer, and takes jobs for that role from the Hub.
 
 > **Status: early development.** The job queue, the story workflow, the agent
-> loop and a basic web UI work. All five roles run on a local model through
-> Ollama: `echo` still proves the plumbing, the other four carry a story from
-> triage to a verified commit.
+> loop and a basic web UI work. Five model-backed roles carry a story from
+> triage to a verified commit. `echo` still proves the plumbing.
 
 | Works today | Planned |
 |-------------|---------|
 | Job queue that survives restarts | Stories in the web UI; for now they are only in the API |
 | Stories that move from stage to stage, ask the human and keep a full history | Pull requests for the finished change |
 | Stories pulled from a GitHub project | Containers around the commands a developer runs |
-| Local models through Ollama in chief of staff, architect, critic, developer and verifier agents | Cloud model providers |
+| Per-agent models through Ollama, OpenAI-compatible APIs or Anthropic | |
 | Development in a Hub-made worktree, with allowed commands and a verify gate | Repositories served to agents beyond the intake list |
 | Agent registration, heartbeats and crash recovery, web UI for agents and jobs | |
 
@@ -181,8 +180,29 @@ Each agent has a JSON file, such as
 | `role` | A role from the Hub's list |
 | `hubUrl` | Address of the Hub |
 | `model` | Model tag for roles that use a model, such as `gpt-oss:20b`. Shown in the UI |
-| `modelUrl` | Where the model server listens, default `http://127.0.0.1:11434` |
+| `provider` | `ollama` (default), `openai`, or `anthropic` |
+| `modelUrl` | Optional API base URL. Defaults: `http://127.0.0.1:11434` for Ollama, `https://api.openai.com/v1` for OpenAI, `https://api.anthropic.com/v1` for Anthropic |
+| `apiKeyEnv` | Name of an environment variable (not its value). Defaults to `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` for the matching provider. Ollama does not read a key |
 | `harness` | The role's harness folder, default `agents/<role>` |
+
+Existing agent files without `provider` keep using Ollama. Set `"provider": "openai"`
+and change `"model"` to use an OpenAI model, or also set `"modelUrl"` (for example,
+`https://your-gateway.example/v1`) for an OpenAI-compatible Chat Completions API.
+For Claude, use `"provider": "anthropic"` with a Claude model ID. Use a
+tool-capable model for the developer when possible.
+
+`pnpm agent` inherits environment variables from the terminal or service that
+launches it; it does not load `.env`. If you keep keys in a local, ignored
+`.env` file, Node can load it explicitly:
+
+```sh
+pnpm exec tsc -b
+node --env-file=.env packages/agent-runtime/dist/main.js config/agents/developer-local.json
+```
+
+Model keys go in authentication headers, not in prompts or Hub events. Before
+using a cloud provider, make sure you are allowed to send it the repository
+content and story data the agent uses. Configure an endpoint you trust.
 
 ### The chief of staff
 
@@ -267,7 +287,9 @@ in a local test environment.
 The developer takes an approved plan and works inside a **worktree the Hub
 creates** for the job — a detached checkout of the story's repository. It
 moves one tool call at a time: `read`, `write`, `run`, `question` and
-`finish`. What it may do comes from `config/projects/<owner>--<repo>.yaml`:
+`finish`. The runtime uses the provider's native tool calls, with a JSON
+action in the assistant's text as a fallback. What it may do comes from
+`config/projects/<owner>--<repo>.yaml`:
 an allow-list of commands, a list of protected paths, a `verify` command
 that must pass before `finish` commits the work, and `turns` — how many tool
 calls a job may make before it is given up as stuck (default 60; the loop

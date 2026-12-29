@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { type ChatMessage, ModelError, type ModelProvider } from '@factory/model-provider';
+import { ModelError, type ModelProvider, type ToolCall, type ToolDefinition, type ToolMessage, type ToolReply } from '@factory/model-provider';
 import type { Job, ModelContext, WorkspaceView } from '@factory/shared';
 import { z } from 'zod';
 import type { JobTools } from './agent.js';
@@ -13,21 +13,32 @@ const run = promisify(execFile);
 
 const OUTPUT_LIMIT = 8000;
 
+const operations = {
+  read: { description: 'Read a file in the worktree.', args: z.strictObject({ path: z.string().min(1) }) },
+  write: { description: 'Write a whole file in the worktree.', args: z.strictObject({ path: z.string().min(1), content: z.string() }) },
+  run: { description: 'Run one exact allowed command.', args: z.strictObject({ command: z.string().min(1) }) },
+  question: { description: 'Pause the story and ask the human a question.', args: z.strictObject({ question: z.string().min(1) }) },
+  finish: { description: 'Run the verify gate and hand back the finished change.', args: z.strictObject({ summary: z.string().min(1) }) },
+};
+const toolDefinitions: ToolDefinition[] = Object.entries(operations).map(([name, { description, args }]) => ({
+  name, description, parameters: z.toJSONSchema(args, { target: 'draft-7' }),
+}));
 const toolCall = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('read'), path: z.string().min(1) }),
-  z.strictObject({ action: z.literal('write'), path: z.string().min(1), content: z.string() }),
-  z.strictObject({ action: z.literal('run'), command: z.string().min(1) }),
-  z.strictObject({ action: z.literal('question'), question: z.string().min(1) }),
-  z.strictObject({ action: z.literal('finish'), summary: z.string().min(1) }),
+  operations.read.args.extend({ action: z.literal('read') }),
+  operations.write.args.extend({ action: z.literal('write') }),
+  operations.run.args.extend({ action: z.literal('run') }),
+  operations.question.args.extend({ action: z.literal('question') }),
+  operations.finish.args.extend({ action: z.literal('finish') }),
 ]);
 
 const shell = process.platform === 'win32' ? 'cmd' : 'sh';
 const flag = process.platform === 'win32' ? '/c' : '-c';
 
-async function output(command: string, cwd: string): Promise<string> {
+async function output(command: string, cwd: string, env: NodeJS.ProcessEnv): Promise<string> {
   try {
     const { stdout, stderr } = await run(shell, [flag, command], {
       cwd,
+      env,
       timeout: 10 * 60_000,
       maxBuffer: 8 * 1024 * 1024,
       windowsHide: true,
@@ -41,8 +52,8 @@ async function output(command: string, cwd: string): Promise<string> {
   }
 }
 
-async function git(cwd: string, args: string[]): Promise<string> {
-  const { stdout } = await run('git', args, { cwd, timeout: 60_000, windowsHide: true });
+async function git(cwd: string, env: NodeJS.ProcessEnv, args: string[]): Promise<string> {
+  const { stdout } = await run('git', args, { cwd, env, timeout: 60_000, windowsHide: true });
   return stdout.trim();
 }
 
@@ -51,8 +62,8 @@ const tail = (text: string): string =>
   text.length <= OUTPUT_LIMIT ? text : `...(earlier output cut)...\n${text.slice(-OUTPUT_LIMIT)}`;
 
 /** The developer: an agent loop with read/write/run/question/finish tools inside the Hub's worktree (Q15, Q23, Q32). */
-export function developerRole(harness: Harness, provider: ModelProvider, model: string, projectsDir: string) {
-  const system = `${harness.systemPrompt}\n\nWork one tool call at a time, as a JSON object:\n- {"action":"read","path":"src/app.ts"} reads a file.\n- {"action":"write","path":"src/app.ts","content":"..."} writes a whole file.\n- {"action":"run","command":"pnpm verify"} runs an allowed command in the worktree.\n- {"action":"question","question":"..."} asks your manager for an answer.\n- {"action":"finish","summary":"..."} finishes: the verify command runs, and a pass commits your changes.\nRead the code before changing it. Keep changes small. finish only passes when verify passes.`;
+export function developerRole(harness: Harness, provider: ModelProvider, model: string, projectsDir: string, apiKeyEnv?: string) {
+  const system = `${harness.systemPrompt}\n\nUse exactly one of the provided tools per turn. If native tool calls are unavailable, reply with exactly one JSON object:\n- {"action":"read","path":"src/app.ts"} reads a file.\n- {"action":"write","path":"src/app.ts","content":"..."} writes a whole file.\n- {"action":"run","command":"pnpm verify"} runs an allowed command in the worktree.\n- {"action":"question","question":"..."} asks your manager for an answer.\n- {"action":"finish","summary":"..."} finishes: the verify command runs, and a pass commits your changes.\nRead the code before changing it. Keep changes small. finish only passes when verify passes.`;
 
   return async (job: Job, signal: AbortSignal, tools: JobTools): Promise<Job['result']> => {
     if (job.type !== 'development') throw new Error(`A developer only takes development jobs; this is ${job.type}`);
@@ -62,6 +73,9 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
     if (!parsed.success) throw new Error(`This development job has no repository: ${z.prettifyError(parsed.error)}`);
     const repository = parsed.data.source.repository;
     const project = parsed.data.project ?? loadProject(projectsDir, repository);
+    const secretNames = new Set(['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'HUB_GITHUB_TOKEN', 'HUB_MONDAY_TOKEN', 'HUB_ADO_TOKEN']);
+    if (apiKeyEnv) secretNames.add(apiKeyEnv.toUpperCase());
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !secretNames.has(key.toUpperCase())));
 
     const workspace: WorkspaceView = await tools.workspace();
     const worktree = workspace.path;
@@ -76,14 +90,23 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
       `Worktree: ${worktree}\nAllowed commands: ${[...allowed].join('; ')}\n` +
       `Protected paths: ${guarded.join(', ') || 'none'}\nVerify: ${verify}${rulesText}`;
 
-    const messages: ChatMessage[] = [
+    const messages: ToolMessage[] = [
       { role: 'system', content: system },
       { role: 'user', content: user },
     ];
-    const say = (content: string) => messages.push({ role: 'user', content: `Tool result:\n${tail(content)}` });
-    const ask = () => {
-      const schema = z.toJSONSchema(toolCall);
-      return provider.structured(model, messages, schema, signal);
+    const say = (content: string, call?: ToolCall) => {
+      messages.push(call
+        ? { role: 'tool', content: tail(content), toolCall: call }
+        : { role: 'user', content: `Tool result:\n${tail(content)}` });
+    };
+    const context = (): ModelContext['messages'] => messages.map((message) => ({
+      role: message.role,
+      content: 'toolCalls' in message ? JSON.stringify({ content: message.content, tool_calls: message.toolCalls })
+        : message.content,
+    }));
+    const report = async (reply: unknown) => {
+      const json = z.json().safeParse(reply);
+      await tools.reportContext({ model, messages: context(), reply: json.success ? json.data : 'Invalid model reply' });
     };
 
     const inside = (path: string): string | undefined => {
@@ -92,78 +115,101 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
     };
 
     for (let turn = 0; turn < project.turns; turn++) {
-      let reply: unknown;
+      signal.throwIfAborted();
+      let reply: ToolReply;
       try {
-        reply = await ask();
+        reply = await provider.toolTurn(model, messages, toolDefinitions, signal);
       } catch (error) {
+        signal.throwIfAborted();
         if (!(error instanceof ModelError)) throw error;
-        await tools.reportContext({ model, messages, reply: `error: ${error.message}` });
-        say(`Your reply could not be read: ${error.message}\nAnswer with exactly one JSON tool call.`);
+        await report(`error: ${error.message}`);
+        say(`Your reply could not be read: ${error.message}\nCall exactly one tool or return one JSON action.`);
         continue;
       }
-      messages.push({ role: 'assistant', content: JSON.stringify(reply) });
-      await tools.reportContext({ model, messages, reply: reply as ModelContext['reply'] });
+      signal.throwIfAborted();
+      const native = reply.toolCalls[0];
+      let value: unknown;
+      if (native) {
+        const { thinking, ...turnReply } = reply;
+        messages.push({ role: 'assistant', ...turnReply, ...(thinking ? { thinking } : {}) });
+        await report({ content: reply.content, tool_calls: reply.toolCalls });
+        if (reply.toolCalls.length !== 1) {
+          for (const tool of reply.toolCalls) say('Call exactly one tool per turn. No actions were taken.', tool);
+          continue;
+        }
+        const args = z.record(z.string(), z.unknown()).safeParse(native.arguments);
+        value = args.success ? { ...args.data, action: native.name } : native.arguments;
+      } else {
+        try {
+          value = JSON.parse(reply.content);
+        } catch {
+          value = reply.content;
+        }
+        messages.push({ role: 'assistant', content: reply.content });
+        await report(value);
+      }
+      const result = (content: string) => { say(content, native); };
 
-      const call = toolCall.safeParse(reply);
+      const call = toolCall.safeParse(value);
       if (!call.success) {
-        say(`Not a tool call: ${z.prettifyError(call.error)}\nAnswer with exactly one JSON tool call.`);
+        result(`Not a tool call: ${z.prettifyError(call.error)}\nCall exactly one supported tool with valid arguments.`);
         continue;
       }
       const action = call.data;
       switch (action.action) {
         case 'read': {
           const full = inside(action.path);
-          if (!full) say('That path leaves the worktree.');
+          if (!full) result('That path leaves the worktree.');
           else {
             try {
-              say(readFileSync(full, 'utf8'));
+              result(readFileSync(full, 'utf8'));
             } catch {
-              say(`No such file: ${action.path}`);
+              result(`No such file: ${action.path}`);
             }
           }
           break;
         }
         case 'write': {
           const full = inside(action.path);
-          if (!full) say('That path leaves the worktree.');
+          if (!full) result('That path leaves the worktree.');
           else if (denied.some((pattern) => pattern.test(action.path.replaceAll(sep, '/'))))
-            say(`${action.path} is protected and cannot be changed.`);
+            result(`${action.path} is protected and cannot be changed.`);
           else {
             mkdirSync(dirname(full), { recursive: true });
             writeFileSync(full, action.content);
-            say(`Wrote ${action.path}.`);
+            result(`Wrote ${action.path}.`);
           }
           break;
         }
         case 'run': {
           const command = action.command.trim().replace(/\s+/g, ' ');
           if (!allowed.has(command)) {
-            say(`Not allowed: ${action.command}\nAllowed commands: ${[...allowed].join('; ')}`);
+            result(`Not allowed: ${action.command}\nAllowed commands: ${[...allowed].join('; ')}`);
           } else {
-            say(await output(command, worktree));
+            result(await output(command, worktree, env));
           }
           break;
         }
         case 'question':
           return { outcome: 'question', question: action.question };
         case 'finish': {
-          const verifyOutput = await output(verify, worktree);
+          const verifyOutput = await output(verify, worktree, env);
           if (verifyOutput.startsWith('exited') || verifyOutput.startsWith('timed out')) {
-            say(`Verify failed:\n${verifyOutput}\nFix the problem and finish again, or ask a question.`);
+            result(`Verify failed:\n${verifyOutput}\nFix the problem and finish again, or ask a question.`);
             break;
           }
-          await git(worktree, ['add', '-A']);
-          const status = await git(worktree, ['status', '--porcelain']);
+          await git(worktree, env, ['add', '-A']);
+          const status = await git(worktree, env, ['status', '--porcelain']);
           if (!status) {
-            say('There is nothing to commit. Make your change, or finish explains nothing.');
+            result('There is nothing to commit. Make your change, or finish explains nothing.');
             break;
           }
-          await git(worktree, [
+          await git(worktree, env, [
             '-c', 'user.name=software-factory',
             '-c', `user.email=dev-${String(job.id)}@factory.local`,
             'commit', '-m', `story ${String(job.storyId)} job ${String(job.id)}: ${action.summary}`,
           ]);
-          const sha = await git(worktree, ['rev-parse', 'HEAD']);
+          const sha = await git(worktree, env, ['rev-parse', 'HEAD']);
           await tools.pinCommit(sha);
           return { outcome: 'ready', summary: action.summary, commit: sha };
         }

@@ -3,12 +3,14 @@ import { readFileSync } from 'node:fs';
 import { registerRequest } from '@factory/shared';
 import { z } from 'zod';
 import { runAgent } from './agent.js';
-import { roleHandler } from './roles.js';
+import { modelProviders, roleHandler } from './roles.js';
 
 const agentConfig = z.strictObject({
   ...registerRequest.omit({ configHash: true }).shape,
   hubUrl: z.url(),
+  provider: z.enum(modelProviders).optional(),
   modelUrl: z.url().optional(),
+  apiKeyEnv: z.string().regex(/^[a-zA-Z_][a-zA-Z_0-9]*$/).optional(),
   harness: z.string().optional(),
   projects: z.string().optional(),
 });
@@ -16,8 +18,8 @@ const agentConfig = z.strictObject({
 const configPath = process.argv[2];
 if (!configPath) throw new Error('Usage: pnpm agent <config file>');
 const source = readFileSync(configPath, 'utf8');
-const { hubUrl, modelUrl, harness, projects, ...identity } = agentConfig.parse(JSON.parse(source));
-const handler = roleHandler(identity.role, { model: identity.model, modelUrl, harness, hubUrl, projects });
+const { hubUrl, provider, modelUrl, apiKeyEnv, harness, projects, ...identity } = agentConfig.parse(JSON.parse(source));
+const handler = roleHandler(identity.role, { model: identity.model, provider, modelUrl, apiKeyEnv, harness, hubUrl, projects });
 
 const stop = new AbortController();
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

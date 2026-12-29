@@ -35,6 +35,7 @@ const fake = (...replies: unknown[]): Fake => {
       calls.push({ messages: [...messages], schema });
       return Promise.resolve(replies.shift());
     },
+    toolTurn: () => Promise.reject(new Error('Unexpected tool turn')),
   };
 };
 

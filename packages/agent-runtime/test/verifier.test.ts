@@ -62,7 +62,8 @@ function fixture(verification = `verification:\n  setup: [node setup.cjs]\n${smo
     pinCommit: vi.fn(() => Promise.resolve()),
     reportContext: vi.fn<JobTools['reportContext']>(() => Promise.resolve()),
   };
-  return { handle: verifierRole(harness, { structured }, 'm', hub, directory), tools, structured };
+  const provider: ModelProvider = { structured, toolTurn: () => Promise.reject(new Error('Unexpected tool turn')) };
+  return { handle: verifierRole(harness, provider, 'm', hub, directory), tools, structured };
 }
 
 it('runs setup, tests and a real loopback smoke check at the job checkout before asking for a verdict', async () => {

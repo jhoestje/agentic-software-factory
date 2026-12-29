@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { developerRole, loadHarness, type JobTools } from '@factory/agent-runtime';
-import { type ChatMessage, ModelError, type ModelProvider } from '@factory/model-provider';
+import { type ToolMessage, ModelError, type ModelProvider } from '@factory/model-provider';
 import type { Job, ModelContext } from '@factory/shared';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
@@ -54,17 +54,20 @@ const job = (turns = 60): Job => ({
 });
 
 interface Fake extends ModelProvider {
-  calls: ChatMessage[][];
+  calls: ToolMessage[][];
 }
 
 const fake = (...replies: unknown[]): Fake => {
-  const calls: ChatMessage[][] = [];
+  const calls: ToolMessage[][] = [];
   return {
     calls,
-    structured: (_model, messages) => {
+    structured: () => Promise.reject(new Error('Unexpected structured request')),
+    toolTurn: (_model, messages) => {
       calls.push(messages.map((message) => ({ ...message })));
       const next = replies.shift();
-      return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+      return next instanceof Error
+        ? Promise.reject(next)
+        : Promise.resolve({ content: next === undefined ? '' : JSON.stringify(next), toolCalls: [] });
     },
   };
 };
