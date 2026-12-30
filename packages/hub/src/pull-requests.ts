@@ -1,4 +1,4 @@
-import type { RepoStore } from './repos.js';
+import { fallbackBranch, type RepoStore } from './repos.js';
 import type { HubStore } from './store.js';
 
 /** What the Hub needs to open a pull request for a story branch. */
@@ -57,8 +57,10 @@ export class GitHubPullRequests implements PullRequestOpener {
 /**
  * Makes sure a story that reached ready-for-review has a pull request for its
  * branch. Idempotent across reports and restarts: once a PullRequestOpened
- * event exists, nothing is re-opened. A story with no repository or branch is
- * ignored. Merging always stays with the human.
+ * event exists, nothing is re-opened. A story with no repository is ignored. A
+ * story whose run predates story branches (branch is null) gets the fallback
+ * branch at the commit the verifier approved — never at a main that may have
+ * moved on. Merging always stays with the human.
  */
 export async function ensurePullRequest(
   store: HubStore,
@@ -71,17 +73,25 @@ export async function ensurePullRequest(
   if (detail.events.some(({ type }) => type === 'PullRequestOpened')) return;
   const state = store.storyState(storyId);
   const repository = state.source?.repository;
-  if (state.stage !== 'ready-for-review' || !state.branch || !repository) return;
+  if (state.stage !== 'ready-for-review' || !repository) return;
   try {
+    let branch = state.branch;
+    if (branch === null) {
+      if (state.commit === null) return;
+      const created = await repos.createBranch(repository, fallbackBranch(storyId, state.title), state.commit);
+      store.recordBranchCreated(storyId, created, 'hub');
+      branch = created.branch;
+      log(`Gave story ${storyId} its missing branch ${branch} at the verified commit ${state.commit}`);
+    }
     const { branch: base } = await repos.context(repository);
     const url = await pullRequests.open(repository, {
-      head: state.branch,
+      head: branch,
       base,
       title: state.title,
       body: `Opened by the software factory for story ${storyId}. Review and merge stay with you.`,
     });
-    store.recordPullRequestOpened(storyId, { branch: state.branch, url });
-    log(`Opened a pull request for story ${storyId} on ${state.branch}: ${url}`);
+    store.recordPullRequestOpened(storyId, { branch, url });
+    log(`Opened a pull request for story ${storyId} on ${branch}: ${url}`);
   } catch (error) {
     // The story still reached ready-for-review; the next report or restart tries again.
     log(`Could not open a pull request for story ${storyId}: ${error instanceof Error ? error.message : String(error)}`);

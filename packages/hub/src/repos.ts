@@ -11,6 +11,17 @@ const repoName = /^[\w.-]+\/[\w.-]+$/;
 // Story branches live under sf/ on the remote; the Hub enforces the shape, agents only ever ask for a name.
 const branchName = /^sf\/[a-z0-9][a-z0-9._-]{0,62}$/;
 
+/** The branch name the Hub gives a story whose chief of staff did not name one. */
+export const fallbackBranch = (storyId: string, title: string): string => {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '');
+  return `sf/${storyId.slice(0, 8)}${slug ? `-${slug}` : ''}`;
+};
+
 // Files that never help a role: locks, binaries and generated artifacts.
 const skipFile = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$|\.(png|jpe?g|gif|ico|pdf|zip|gz|woff2?|ttf|exe|dll|so|dylib|map)$/i;
 // What a role should see first; everything else follows in path order.
@@ -104,16 +115,17 @@ export class RepoStore {
   }
 
   /**
-   * Gives a story its own remote branch at the default branch's head and pushes it,
-   * or adopts a matching branch that already exists. The name must be a `sf/…` name.
+   * Gives a story its own remote branch and pushes it, or adopts a matching
+   * branch that already exists. The name must be a `sf/…` name; `atSha` pins the
+   * branch to a specific commit (the default is the default branch's head).
    */
-  async createBranch(name: string, branch: string): Promise<{ branch: string; base: string; adopted: boolean }> {
+  async createBranch(name: string, branch: string, atSha?: string): Promise<{ branch: string; base: string; adopted: boolean }> {
     if (!branchName.test(branch)) throw new StoreError(400, `Branch names must look like sf/<words-with-dashes>`);
     const dir = await this.#cloneOf(name);
     const existing = (await this.#git(dir, 'rev-parse', '--verify', `refs/heads/${branch}^{commit}`).catch(() => '')).trim();
     if (existing) return { branch, base: existing, adopted: true };
-    const base = (await this.#git(dir, 'rev-parse', 'HEAD')).trim();
-    await this.#git(dir, 'push', 'origin', `HEAD:refs/heads/${branch}`);
+    const base = atSha ?? (await this.#git(dir, 'rev-parse', 'HEAD')).trim();
+    await this.#git(dir, 'push', 'origin', `${base}:refs/heads/${branch}`);
     await this.#git(dir, 'update-ref', `refs/heads/${branch}`, base);
     return { branch, base, adopted: false };
   }

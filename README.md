@@ -340,7 +340,9 @@ budget). The worktree sits on the story's `sf/*` branch tip, the commit is
 pinned under `refs/factory/` so the verifier can check it later, and the
 Hub pushes it to the story's branch (fast-forward only). When the verifier
 passes and the story reaches ready-for-review, the Hub opens a pull request
-from that branch through the GitHub token; merging always stays with you.
+from that branch through the GitHub token; a story that finished before
+branches existed gets its fallback branch at the verified commit first.
+Merging always stays with you.
 
 ```sh
 pnpm agent config/agents/developer-local.json

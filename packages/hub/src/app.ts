@@ -24,7 +24,7 @@ import { z, ZodError } from 'zod';
 import { type Intake } from './intake.js';
 import { type LimitsSource } from './limits.js';
 import { ensurePullRequest, type PullRequestOpener } from './pull-requests.js';
-import { type RepoStore } from './repos.js';
+import { fallbackBranch, type RepoStore } from './repos.js';
 import { type AgentSpawner } from './spawn-agents.js';
 import { roleCatalog } from './role-catalog.js';
 import { type HubStore, StoreError } from './store.js';
@@ -33,17 +33,6 @@ const agentParams = z.object({ id: z.string() });
 const jobParams = z.object({ id: z.coerce.number().int().positive() });
 const jobQuery = z.strictObject({ state: jobState.optional() });
 const storyParams = z.object({ id: z.string().min(1) });
-
-/** The branch name the Hub gives a story whose chief of staff did not name one. */
-const fallbackBranch = (storyId: string, title: string): string => {
-  const slug = title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40)
-    .replace(/-+$/g, '');
-  return `sf/${storyId.slice(0, 8)}${slug ? `-${slug}` : ''}`;
-};
 
 export function buildApp(
   store: HubStore,

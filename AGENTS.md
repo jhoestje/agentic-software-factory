@@ -51,7 +51,8 @@
   pinned commit is pushed fast-forward-only (`BranchUpdated`), and
   `src/pull-requests.ts` opens a pull request once the story reaches
   ready-for-review (`PullRequestOpened`; idempotent, retried at Hub startup).
-  Merging always stays with the human.
+  A ready-for-review story that predates branches gets the fallback branch at
+  its pinned commit there too. Merging always stays with the human.
 - `packages/hub/src/spawn-agents.ts` (`AgentSpawner`) brings a role's agent
   process up when the triage job asks through `POST /jobs/:id/start-role`.
   It resolves the agent config by scanning `config/agents/*.json` for the

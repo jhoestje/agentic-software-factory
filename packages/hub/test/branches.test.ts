@@ -269,6 +269,28 @@ describe('ensurePullRequest', () => {
     await ensurePullRequest(store, repos, pull, storyId, log); // still at triage
     expect(pull.open).not.toHaveBeenCalled();
   });
+
+  it('branches a ready story that predates story branches at its pinned commit', async () => {
+    // The run went through before branches existed: ready-for-review, a pinned
+    // commit, no branch. The fallback branch must sit at that commit.
+    const sha = git(source, 'rev-parse', 'main');
+    report(claim('chief-of-staff'), { outcome: 'ready', acceptanceCriteria: ['x'], reasons: [], inferred: [] });
+    report(claim('architect'), { outcome: 'ready', plan: 'P' });
+    report(claim('critic'), { outcome: 'approve', reasons: [] });
+    report(claim('developer'), { outcome: 'ready', summary: 'done', commit: sha });
+    report(claim('verifier'), { outcome: 'pass', findings: [], checks: [{ criterion: 1, passed: true, evidence: 'seen' }] });
+    expect(store.storyState(storyId).branch).toBeNull();
+
+    const pull = opener();
+    await ensurePullRequest(store, repos, pull, storyId, log);
+
+    const branch = `sf/${storyId.slice(0, 8)}-landing-page-red-banner`;
+    expect(git(source, 'rev-parse', branch)).toBe(sha);
+    expect(events().map(({ type }) => type)).toEqual(
+      expect.arrayContaining(['BranchCreated', 'PullRequestOpened']));
+    expect(pull.open).toHaveBeenCalledExactlyOnceWith('chef/tasks',
+      expect.objectContaining({ head: branch, base: 'main' }));
+  });
 });
 
 describe('GitHubPullRequests', () => {
