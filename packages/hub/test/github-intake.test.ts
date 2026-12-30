@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { buildApp, GitHubIntake, HubStore, type IntakeConfig, IntakeWatcher, intakeSchema, type Limits } from '@factory/hub';
 import type { IntakePull, IntakeStatus } from '@factory/shared';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const limits: Limits = {
   plan_reworks: 2,
@@ -24,7 +24,7 @@ const config = intakeSchema.parse({
 
 interface GraphRequest {
   query: string;
-  variables: { login: string; number: number; field: string; after: string | null };
+  variables: Record<string, unknown>;
 }
 
 const issue = (number: number, changes: object = {}) => ({
@@ -38,13 +38,16 @@ const issue = (number: number, changes: object = {}) => ({
   labels: { nodes: [{ name: 'factory' }, { name: 'extra' }] },
   ...changes,
 });
+let nextItemId = 0;
 const item = (content: object | null, changes: object = {}) => ({
+  id: `PVTI_${String(++nextItemId)}`,
   type: 'ISSUE',
   isArchived: false,
   column: { name: 'Ready' },
   content,
   ...changes,
 });
+let board: { id: string; field: { id: string; options: { id: string; name: string }[] } };
 
 let pages: object[][];
 let reply: { status: number; body: object } | undefined;
@@ -78,6 +81,10 @@ beforeEach(async () => {
   comments = [];
   posted = [];
   logged = [];
+  board = {
+    id: 'P_3',
+    field: { id: 'F_status', options: [{ id: 'opt-ready', name: 'Ready' }, { id: 'opt-progress', name: 'In Progress' }] },
+  };
   settings = { current: config };
   directory = mkdtempSync(join(tmpdir(), 'intake-'));
   open();
@@ -99,9 +106,14 @@ beforeEach(async () => {
       }
       const body = JSON.parse(text) as GraphRequest;
       requests.push({ ...body, authorization: request.headers.authorization });
+      if (body.query.includes('updateProjectV2ItemFieldValue')) {
+        response.writeHead(reply?.status ?? 200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify(reply?.body ?? { data: { updateProjectV2ItemFieldValue: { clientMutationId: 'x' } } }));
+        return;
+      }
       const index = Number(body.variables.after ?? 0);
       const pageInfo = { hasNextPage: index + 1 < pages.length, endCursor: String(index + 1) };
-      const found = { data: { owner: { projectV2: { items: { pageInfo, nodes: pages[index] } } } } };
+      const found = { data: { owner: { projectV2: { ...board, items: { pageInfo, nodes: pages[index] } } } } };
       response.writeHead(reply?.status ?? 200, { 'content-type': 'application/json' });
       response.end(JSON.stringify(reply?.body ?? found));
     });
@@ -210,6 +222,43 @@ describe('pulling stories', () => {
     const [first, second] = await Promise.all([intake.pull(), intake.pull()]);
     expect(second).toBe(first);
     expect(requests).toHaveLength(1);
+  });
+});
+
+describe('marking a story picked up', () => {
+  const pullStory = async () => {
+    pages = [[item(issue(7))]];
+    const { imported } = await createIntake().pull();
+    requests = [];
+    return store.getStory(imported[0] ?? '').story;
+  };
+
+  it('moves the card to the in-progress column', async () => {
+    settings.current = { ...config, progress_column: 'In Progress' };
+    const story = await pullStory();
+    await createIntake().markStarted(story);
+    const [read, move] = requests;
+    expect(read?.query).toContain('fieldValueByName');
+    expect(move?.query).toContain('updateProjectV2ItemFieldValue');
+    expect(move?.variables).toMatchObject({ project: 'P_3', field: 'F_status', option: 'opt-progress' });
+    expect(String(move?.variables.item)).toMatch(/^PVTI_/);
+  });
+
+  it('does nothing while the intake has no progress column or the story is not its own', async () => {
+    const story = await pullStory();
+    await createIntake().markStarted(story); // no progress_column: read-only
+    await createIntake().markStarted({ ...story, source: null });
+    expect(requests).toEqual([]);
+  });
+
+  it('says when the card or the column choice is missing', async () => {
+    settings.current = { ...config, progress_column: 'In Progress' };
+    const story = await pullStory();
+    pages = [[]];
+    await expect(createIntake().markStarted(story)).rejects.toThrow('card is not on');
+    pages = [[item(issue(7))]];
+    board.field.options = board.field.options.filter(({ name }) => name !== 'In Progress');
+    await expect(createIntake().markStarted(story)).rejects.toThrow('no Status choice called In Progress');
   });
 });
 
@@ -326,6 +375,33 @@ describe('the intake API', () => {
     const app = buildApp(store, { limits: { current: limits } });
     expect((await app.inject({ method: 'GET', url: '/intake' })).json()).toEqual({ configured: false, lastPull: null });
     expect((await app.inject({ method: 'POST', url: '/intake/pull' })).statusCode).toBe(409);
+    await app.close();
+  });
+
+  it('moves a story to in-progress when the chief of staff picks up its triage job', async () => {
+    settings.current = { ...config, progress_column: 'In Progress' };
+    pages = [[item(issue(7))]];
+    const app = buildApp(store, { limits: { current: limits }, intake: createIntake() });
+    await app.inject({ method: 'POST', url: '/intake/pull' });
+    requests = [];
+    const { sessionId } = (
+      await app.inject({ method: 'POST', url: '/agents/register', payload: { id: 'cos', role: 'chief-of-staff', configHash: 'h' } })
+    ).json<{ sessionId: string }>();
+    const claimed = (
+      await app.inject({ method: 'POST', url: '/agents/cos/claim', payload: { sessionId } })
+    ).json<{ job: { type: string } | null }>();
+    expect(claimed.job?.type).toBe('triage');
+    // markStarted is fire-and-forget: the claim response does not wait on GitHub.
+    await vi.waitFor(() => {
+      expect(requests.some(({ query }) => query.includes('updateProjectV2ItemFieldValue'))).toBe(true);
+    });
+    // A claim that yields no triage job does not touch the board.
+    const dev = (
+      await app.inject({ method: 'POST', url: '/agents/register', payload: { id: 'dev', role: 'developer', configHash: 'h' } })
+    ).json<{ sessionId: string }>();
+    await app.inject({ method: 'POST', url: '/agents/dev/claim', payload: { sessionId: dev.sessionId } });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(requests.filter(({ query }) => query.includes('updateProjectV2ItemFieldValue'))).toHaveLength(1);
     await app.close();
   });
 });

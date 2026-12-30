@@ -113,6 +113,10 @@ beforeEach(async () => {
           response.writeHead(reply.status, json).end(JSON.stringify(reply.body));
           return;
         }
+        if (query.includes('change_column_value')) {
+          response.writeHead(200, json).end(JSON.stringify({ data: { change_column_value: { id: String(variables.item) } } }));
+          return;
+        }
         if (query.includes('create_update')) {
           const itemId = Number(variables.item);
           const body = String(variables.body);
@@ -248,6 +252,36 @@ describe('pulling stories from monday.com', () => {
     const [a, b] = await Promise.all([first, second]);
     expect(a).toBe(b);
     expect(requests).toHaveLength(1);
+  });
+});
+
+describe('marking a story picked up', () => {
+  const progressConfig = { ...defaultConfig, progress_value: 'In Progress' };
+
+  it('moves the item to the in-progress value on its status column', async () => {
+    pages = [[item()]];
+    const { imported } = await createIntake(progressConfig).pull();
+    requests = [];
+    const { story } = store.getStory(imported[0] ?? '');
+    await createIntake(progressConfig).markStarted(story);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.query).toContain('change_column_value');
+    expect(requests[0]?.variables).toEqual({
+      board: 12345,
+      item: 101,
+      column: 'status',
+      value: JSON.stringify({ label: 'In Progress' }),
+    });
+  });
+
+  it("does nothing without a progress value or for another provider's story", async () => {
+    pages = [[item()]];
+    const { imported } = await createIntake().pull();
+    requests = [];
+    const { story } = store.getStory(imported[0] ?? '');
+    await createIntake().markStarted(story);
+    await createIntake().markStarted({ ...story, source: null });
+    expect(requests).toEqual([]);
   });
 });
 

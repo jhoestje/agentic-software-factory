@@ -128,6 +128,16 @@ beforeEach(async () => {
           response.writeHead(200, json).end(JSON.stringify({ value }));
           return;
         }
+        const patchMatch = /\/workItems\/(\d+)\?api-version=/.exec(url);
+        if (patchMatch && method === 'PATCH') {
+          const itemId = Number(patchMatch[1]);
+          const patch = JSON.parse(text) as { path: string; value: string }[];
+          const found = workItemsById.get(itemId);
+          const state = patch.find(({ path }) => path === '/fields/System.State')?.value;
+          if (found && state) found.fields['System.State'] = state;
+          response.writeHead(200, json).end(JSON.stringify({ id: itemId }));
+          return;
+        }
         const commentMatch = /\/workItems\/(\d+)\/comments/.exec(url);
         if (commentMatch && method === 'POST') {
           const itemId = Number(commentMatch[1]);
@@ -264,6 +274,37 @@ describe('pulling stories from Azure DevOps', () => {
     const [a, b] = await Promise.all([first, second]);
     expect(a).toBe(b);
     expect(requests.filter(({ url }) => url.includes('/_apis/wit/wiql'))).toHaveLength(1);
+  });
+});
+
+describe('marking a story picked up', () => {
+  const progressConfig = { ...defaultConfig, progress_state: 'Active' };
+
+  it('sets the work item state with a JSON Patch', async () => {
+    wiqlResponse = { workItems: [{ id: 42 }] };
+    workItemsById.set(42, workItem(42));
+    const { imported } = await createIntake(progressConfig).pull();
+    requests = [];
+    const { story } = store.getStory(imported[0] ?? '');
+    await createIntake(progressConfig).markStarted(story);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.method).toBe('PATCH');
+    expect(requests[0]?.url).toContain('/_apis/wit/workItems/42?api-version=7.1');
+    expect(JSON.parse(requests[0]?.body ?? '[]')).toEqual([
+      { op: 'add', path: '/fields/System.State', value: 'Active' },
+    ]);
+    expect(workItemsById.get(42)?.fields['System.State']).toBe('Active');
+  });
+
+  it("does nothing without a progress state or for another provider's story", async () => {
+    wiqlResponse = { workItems: [{ id: 42 }] };
+    workItemsById.set(42, workItem(42));
+    const { imported } = await createIntake().pull();
+    requests = [];
+    const { story } = store.getStory(imported[0] ?? '');
+    await createIntake().markStarted(story);
+    await createIntake().markStarted({ ...story, source: null });
+    expect(requests).toEqual([]);
   });
 });
 

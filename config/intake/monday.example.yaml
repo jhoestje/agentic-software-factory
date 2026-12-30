@@ -9,6 +9,10 @@ board: 1234567
 ready_column: status
 ready_value: Ready for Dev
 
+# The label a story's item moves to on the same column once it is picked up.
+# Optional — without it the board stays read-only.
+# progress_value: In Progress
+
 # The repository whose code the items touch, as owner/name. Optional — set it so
 # roles get a code snapshot.
 # repository: your-name/your-repository

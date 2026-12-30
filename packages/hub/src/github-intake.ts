@@ -1,4 +1,4 @@
-import type { IntakePull, IntakeStatus, StorySource } from '@factory/shared';
+import type { IntakePull, IntakeStatus, StorySource, StoryView } from '@factory/shared';
 import { hostname } from 'node:os';
 import { z } from 'zod';
 import { syncQuestions, type CommentChannel } from './comments.js';
@@ -15,6 +15,8 @@ export const intakeSchema = z.strictObject({
   /** The board column that means a story is ready, and the field that holds the columns. */
   ready_column: z.string().min(1),
   column_field: z.string().min(1).default('Status'),
+  /** The column a story moves to once the chief of staff picks it up, e.g. `In Progress`. Unset: the board is read-only. */
+  progress_column: z.string().min(1).optional(),
   /** An issue must carry all of these. */
   labels: z.array(z.string().min(1)).min(1),
   /** The repositories the factory may work on. Issues from any other repository are skipped. */
@@ -39,9 +41,14 @@ export class IntakeWatcher extends ConfigWatcher<IntakeConfig> {
 export const projectQuery = `query ($login: String!, $number: Int!, $field: String!, $after: String) {
   owner: OWNER(login: $login) {
     projectV2(number: $number) {
+      id
+      field(name: $field) {
+        ... on ProjectV2SingleSelectField { id options { id name } }
+      }
       items(first: 100, after: $after) {
         pageInfo { hasNextPage endCursor }
         nodes {
+          id
           type
           isArchived
           column: fieldValueByName(name: $field) { ... on ProjectV2ItemFieldSingleSelectValue { name } }
@@ -77,6 +84,7 @@ const issue = z.object({
 });
 const otherContent = z.object({ title: z.string().optional(), url: z.string().optional() });
 const item = z.object({
+  id: z.string(),
   type: z.string(),
   isArchived: z.boolean(),
   column: z.object({ name: z.string().nullish() }).nullable(),
@@ -84,6 +92,12 @@ const item = z.object({
 });
 type Issue = z.infer<typeof issue>;
 type Item = z.infer<typeof item>;
+/** The board read once: its ids (for writes), the column field's choices and its cards. */
+interface Board {
+  id: string;
+  field: { id: string; options: { id: string; name: string }[] } | null | undefined;
+  items: Item[];
+}
 
 const page = z.object({
   data: z
@@ -92,6 +106,10 @@ const page = z.object({
         .object({
           projectV2: z
             .object({
+              id: z.string(),
+              field: z
+                .object({ id: z.string(), options: z.array(z.object({ id: z.string(), name: z.string() })) })
+                .nullish(),
               items: z.object({
                 pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
                 nodes: z.array(item.nullable()),
@@ -99,7 +117,7 @@ const page = z.object({
             })
             .nullable(),
         })
-        .nullable(),
+        .nullish(),
     })
     .nullish(),
   errors: z.array(z.object({ message: z.string() })).optional(),
@@ -194,7 +212,7 @@ export class GitHubIntake {
     const result = { at: Date.now(), imported: [] as string[], skipped: [] as IntakePull['skipped'], error: null as string | null };
     try {
       const settings = config.current;
-      for (const candidate of await this.#readProject(settings)) {
+      for (const candidate of (await this.#readProject(settings)).items) {
         if (candidate.isArchived || !same(candidate.column?.name ?? '', settings.ready_column)) continue;
         const checked = readyIssue(candidate, settings);
         if (typeof checked === 'string') {
@@ -231,20 +249,46 @@ export class GitHubIntake {
     return (await response.json()) as T;
   }
 
-  async #readProject({ project, column_field }: IntakeConfig): Promise<Item[]> {
+  /** Moves the story's board card to the in-progress column, if one is configured. */
+  async markStarted(story: StoryView): Promise<void> {
+    const source = story.source;
+    if (source?.type !== 'github-issue') return;
+    const settings = this.#options.config.current;
+    if (!settings.progress_column) return;
+    const board = await this.#readProject(settings);
+    const card = board.items.find((node) => node.content !== null && 'id' in node.content && node.content.id === source.id);
+    if (!card) throw new Error(`the story's card is not on ${settings.project}`);
+    const option = board.field?.options.find(({ name }) => same(name, settings.progress_column ?? ''));
+    if (!board.field || !option)
+      throw new Error(`${settings.project} has no ${settings.column_field} choice called ${settings.progress_column}`);
+    const { errors } = await this.#request(
+      `mutation ($project: ID!, $item: ID!, $field: ID!, $option: String!) {
+        updateProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field, value: { singleSelectOptionId: $option } }) { clientMutationId }
+      }`,
+      { project: board.id, item: card.id, field: board.field.id, option: option.id },
+    );
+    if (errors?.length) throw new Error(`GitHub: ${errors.map(({ message }) => message).join('; ')}`);
+    this.#log(`Moved ${source.url} to ${settings.progress_column}`);
+  }
+
+  async #readProject({ project, column_field }: IntakeConfig): Promise<Board> {
     const [, kind, login, number] = projectUrl.exec(project) ?? [];
     const query = projectQuery.replace('OWNER', kind === 'orgs' ? 'organization' : 'user');
     const items: Item[] = [];
+    let id: string;
+    let field: Board['field'];
     let after: string | null = null;
     do {
       const { data, errors } = await this.#request(query, { login, number: Number(number), field: column_field, after });
       if (errors?.length) throw new Error(`GitHub: ${errors.map(({ message }) => message).join('; ')}`);
-      const found = data?.owner?.projectV2?.items;
+      const found = data?.owner?.projectV2;
       if (!found) throw new Error(`${project} does not exist or the token cannot see it`);
-      items.push(...found.nodes.filter((node) => node !== null));
-      after = found.pageInfo.hasNextPage ? found.pageInfo.endCursor : null;
+      id = found.id;
+      field = found.field;
+      items.push(...found.items.nodes.filter((node) => node !== null));
+      after = found.items.pageInfo.hasNextPage ? found.items.pageInfo.endCursor : null;
     } while (after !== null);
-    return items;
+    return { id, field, items };
   }
 
   async #request(query: string, variables: object): Promise<z.infer<typeof page>> {

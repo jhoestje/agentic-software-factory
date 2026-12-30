@@ -18,7 +18,10 @@
   boards and Azure DevOps WIQL queries; `src/intake.ts` (`CompositeIntake`) runs
   whichever ones are configured together. `src/comments.ts` shares the
   `#sf-ask-<sequence>-<hub>` / `#sf-reply-<sequence>-<hub>` / `#sf-got-<sequence>-<hub>`
-  question/answer comment protocol across all three (each provider's only write).
+  question/answer comment protocol across all three. Each provider can also move
+  a picked-up story's card to an in-progress column/state (`progress_column` /
+  `progress_value` / `progress_state`; `Intake.markStarted`, fired on a triage
+  claim) — those are a provider's only writes.
   Tokens (`HUB_GITHUB_TOKEN`, `HUB_MONDAY_TOKEN`, `HUB_ADO_TOKEN`) must never
   reach a log, an event, an API response or an agent.
 - `packages/agent-runtime`: `src/agent.ts` is the register/claim/report loop,

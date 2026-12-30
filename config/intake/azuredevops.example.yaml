@@ -10,6 +10,10 @@ project: YourProject
 # ids, no tree/link queries).
 wiql: SELECT [System.Id] FROM WorkItems WHERE [System.Tags] CONTAINS 'factory' AND [System.State] = 'Ready'
 
+# The state a story's work item moves to once it is picked up.
+# Optional — without it work items stay read-only.
+# progress_state: Active
+
 # The repository whose code the items touch, as owner/name. Optional — set it so
 # roles get a code snapshot.
 # repository: your-name/your-repository

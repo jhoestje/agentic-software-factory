@@ -12,6 +12,7 @@ import {
   MondayIntake,
   mondayIntakeSchema,
 } from '@factory/hub';
+import type { StoryView } from '@factory/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const limits: Limits = {
@@ -83,6 +84,28 @@ describe('CompositeIntake', () => {
     expect(lifecycle).toEqual(['start:a', 'start:b', 'stop:a', 'stop:b']);
     expect(pulled).toMatchObject({ imported: ['s1', 's2'], skipped: [], error: 'oops' });
     expect(composite.status.lastPull).toMatchObject({ imported: ['s1', 's2'], error: 'oops' });
+  });
+
+  it('delegates markStarted to every provider and skips ones without it', async () => {
+    const marked: string[] = [];
+    const intake = (id: string, withMark: boolean) => ({
+      id,
+      status: { configured: true, lastPull: null },
+      pull: () => Promise.resolve({ at: 0, imported: [], skipped: [], error: null }),
+      ...(withMark && {
+        markStarted: (story: StoryView) => {
+          marked.push(`${id}:${story.id}`);
+          return Promise.resolve();
+        },
+      }),
+      start: () => Promise.resolve(),
+      stop: () => Promise.resolve(),
+    });
+    const story: StoryView = {
+      id: 's1', title: 'T', description: 'D', criteria: [], stage: 'triage', needsHuman: false, source: null, createdAt: 0,
+    };
+    await new CompositeIntake([intake('a', true), intake('b', false), intake('c', true)]).markStarted(story);
+    expect(marked).toEqual(['a:s1', 'c:s1']);
   });
 
   it('keeps monday.com and Azure DevOps question/comment sync isolated when run together', async () => {

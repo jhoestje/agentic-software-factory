@@ -1,4 +1,4 @@
-import type { IntakePull, IntakeStatus, StorySource } from '@factory/shared';
+import type { IntakePull, IntakeStatus, StorySource, StoryView } from '@factory/shared';
 import { hostname } from 'node:os';
 import { z } from 'zod';
 import { syncQuestions, type CommentChannel } from './comments.js';
@@ -19,6 +19,8 @@ export const adoIntakeSchema = z.strictObject({
   wiql: z.string().min(1),
   /** The repository whose code items touch, as `owner/name`; gives roles a code snapshot. */
   repository: z.string().regex(/^[\w.-]+\/[\w.-]+$/, 'use owner/name').optional(),
+  /** The state a picked-up story's work item moves to, e.g. `Active`. Unset: work items are read-only. */
+  progress_state: z.string().min(1).optional(),
   /** Names this hub in the question/answer comment tags (`#sf-ask-<seq>-<hub>`). Defaults to the hostname. */
   hub_id: z.string().min(1).optional(),
   poll_seconds: z.number().int().min(30).default(60),
@@ -126,6 +128,22 @@ export class AdoIntake {
     await this.#pulling;
   }
 
+  /** Moves the story's work item to the in-progress state, if one is configured. */
+  async markStarted(story: StoryView): Promise<void> {
+    const source = story.source;
+    if (source?.type !== 'azure-workitem') return;
+    const settings = this.#options.config.current;
+    if (!settings.progress_state) return;
+    await this.#rest(
+      'PATCH',
+      `${encodeURIComponent(source.project)}/_apis/wit/workItems/${String(source.workItem)}?api-version=7.1`,
+      [{ op: 'add', path: '/fields/System.State', value: settings.progress_state }],
+      undefined,
+      'application/json-patch+json',
+    );
+    this.#log(`Moved ${source.url} to ${settings.progress_state}`);
+  }
+
   pull(): Promise<IntakePull> {
     this.#pulling ??= this.#pull().finally(() => {
       this.#pulling = undefined;
@@ -190,13 +208,13 @@ export class AdoIntake {
     return items;
   }
 
-  async #rest<T>(method: string, path: string, body?: object, schema?: z.ZodType<T>): Promise<T> {
+  async #rest<T>(method: string, path: string, body?: object, schema?: z.ZodType<T>, contentType = 'application/json'): Promise<T> {
     const { baseUrl = 'https://dev.azure.com', token, config } = this.#options;
     const response = await fetch(`${baseUrl}/${encodeURIComponent(config.current.organization)}/${path}`, {
       method,
       headers: {
         authorization: `Basic ${Buffer.from(`:${token}`).toString('base64')}`,
-        'content-type': 'application/json',
+        'content-type': contentType,
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.any([AbortSignal.timeout(30_000), this.#ended.signal]),

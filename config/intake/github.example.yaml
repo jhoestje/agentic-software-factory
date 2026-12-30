@@ -7,6 +7,10 @@ project: https://github.com/users/your-name/projects/1
 # The board column that means a story is ready to be worked on.
 ready_column: Ready
 
+# The column a story's card moves to once the chief of staff picks it up.
+# Optional — without it the board stays read-only.
+# progress_column: In Progress
+
 # An issue must carry all of these labels.
 labels: [factory]
 

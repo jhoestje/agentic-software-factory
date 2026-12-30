@@ -5,6 +5,9 @@ project: https://github.com/users/jhoestje/projects/2
 # The board column that means a story is ready to be worked on.
 ready_column: Ready
 
+# The column a story's card moves to once the chief of staff picks it up.
+progress_column: In Progress
+
 # An issue must carry all of these labels.
 labels: [good first issue]
 

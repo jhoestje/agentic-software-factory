@@ -81,7 +81,14 @@ export function buildApp(
 
   app.post('/agents/:id/claim', (request): ClaimResponse => {
     const { sessionId } = sessionRequest.parse(request.body);
-    return { job: store.claim(agentParams.parse(request.params).id, sessionId) };
+    const job = store.claim(agentParams.parse(request.params).id, sessionId);
+    // The chief of staff picked a story up: its tracker card moves to in-progress.
+    if (job?.type === 'triage' && job.storyId !== null) {
+      void intake?.markStarted?.(store.getStory(job.storyId).story).catch((error: unknown) => {
+        request.log.warn(`could not move the story's card: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    }
+    return { job };
   });
 
   app.post('/agents/:id/deregister', (request, reply) => {

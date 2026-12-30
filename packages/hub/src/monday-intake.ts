@@ -1,4 +1,4 @@
-import type { IntakePull, IntakeStatus, StorySource } from '@factory/shared';
+import type { IntakePull, IntakeStatus, StorySource, StoryView } from '@factory/shared';
 import { hostname } from 'node:os';
 import { z } from 'zod';
 import { syncQuestions, type CommentChannel } from './comments.js';
@@ -14,6 +14,8 @@ export const mondayIntakeSchema = z.strictObject({
   ready_column: z.string().min(1),
   /** The column's label text that means ready, e.g. `Ready for Dev`. Case does not matter. */
   ready_value: z.string().min(1),
+  /** The label a picked-up story's item moves to on the same column, e.g. `In Progress`. Unset: the board is read-only. */
+  progress_value: z.string().min(1).optional(),
   /** The repository whose code items touch, as `owner/name`; gives roles a code snapshot. */
   repository: z.string().regex(/^[\w.-]+\/[\w.-]+$/, 'use owner/name').optional(),
   /** Names this hub in the question/answer comment tags (`#sf-ask-<seq>-<hub>`). Defaults to the hostname. */
@@ -60,6 +62,11 @@ const updatesResponse = z.object({
 
 const createUpdateResponse = z.object({
   data: z.object({ create_update: z.object({ id: z.string() }).nullish() }).nullish(),
+  errors: z.array(z.object({ message: z.string() })).optional(),
+});
+
+const changeColumnResponse = z.object({
+  data: z.object({ change_column_value: z.object({ id: z.string() }).nullish() }).nullish(),
   errors: z.array(z.object({ message: z.string() })).optional(),
 });
 
@@ -152,6 +159,26 @@ export class MondayIntake {
       this.#pulling = undefined;
     });
     return this.#pulling;
+  }
+
+  /** Moves the story's item to the in-progress value on its status column, if one is configured. */
+  async markStarted(story: StoryView): Promise<void> {
+    const source = story.source;
+    if (source?.type !== 'monday-item') return;
+    const settings = this.#options.config.current;
+    if (!settings.progress_value) return;
+    const { errors } = await this.#request(
+      'mutation ($board: ID!, $item: ID!, $column: String!, $value: JSON!) { change_column_value(board_id: $board, item_id: $item, column_id: $column, value: $value) { id } }',
+      {
+        board: Number(source.board),
+        item: Number(source.item),
+        column: settings.ready_column,
+        value: JSON.stringify({ label: settings.progress_value }),
+      },
+      changeColumnResponse,
+    );
+    if (errors?.length) throw new Error(`monday.com: ${errors.map(({ message }) => message).join('; ')}`);
+    this.#log(`Moved ${source.url} to ${settings.progress_value}`);
   }
 
   async #pull(): Promise<IntakePull> {

@@ -96,19 +96,23 @@ repository yet.
 2. Create a token:
    - **Project owned by an organization:** a fine-grained token with read-only
      access to the organization's Projects and to Issues in the repositories.
+     Add Projects **write** if you set `progress_column`.
    - **Project owned by a personal account:** GitHub allows only a classic token
-     here. It needs `read:project`, and also `repo` for issues in private
-     repositories. `repo` includes write access to all your repositories, so
-     prefer an organization project if the repositories are private.
+     here. It needs `read:project` (`project` with `progress_column`), and also
+     `repo` for issues in private repositories. `repo` includes write access to
+     all your repositories, so prefer an organization project if the
+     repositories are private.
 3. Put `HUB_GITHUB_TOKEN=<token>` in a file named `.env` in this folder. Git
    ignores it and only `pnpm hub` reads it.
 4. Restart the Hub. Use real issues on the board, because drafts have no
    repository.
 
 Each issue is imported once. Later edits on GitHub are not picked up. `GET /intake`
-shows the latest pull, including ready items that were skipped and why.
+shows the latest pull, including ready items that were skipped and why. When the
+chief of staff picks a story up, its card moves to the `progress_column` column
+(if that is set — without it the board stays read-only).
 
-The only thing the Hub writes to GitHub is issue comments. When a story needs a
+The only other thing the Hub writes to GitHub is issue comments. When a story needs a
 human, the question is posted on its issue tagged `#sf-ask-<sequence>-<hub>`; a reply
 comment starting `#sf-reply-<sequence>-<hub>` feeds the answer back into the pipeline
 on the next pull. `<hub>` is `hub_id` in the intake file, or the machine's
@@ -126,11 +130,14 @@ comment protocol with monday.com and Azure DevOps — alone or alongside GitHub:
 - **monday.com:** copy [`monday.example.yaml`](config/intake/monday.example.yaml) to
   `config/intake/monday.yaml` (or set `HUB_MONDAY_INTAKE`), set `HUB_MONDAY_TOKEN`
   in `.env`. Pulls items whose status column matches `ready_value`; posts questions
-  and reads answers as item updates.
+  and reads answers as item updates. With `progress_value` set, a picked-up
+  story's item moves to that label on the same column.
 - **Azure DevOps:** copy [`azuredevops.example.yaml`](config/intake/azuredevops.example.yaml)
   to `config/intake/azuredevops.yaml` (or set `HUB_ADO_INTAKE`), set `HUB_ADO_TOKEN`
   (a PAT with Work Items read & write) in `.env`. Runs the configured WIQL query
-  to pull ready work items; posts questions and reads answers as work item comments.
+  to pull ready work items; posts questions and reads answers as work item
+  comments. With `progress_state` set, a picked-up story's work item moves to
+  that state.
 
 Both accept an optional `repository: owner/name` so roles still get a code snapshot
 and worktree when `HUB_GITHUB_TOKEN` is set.

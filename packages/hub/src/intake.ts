@@ -1,4 +1,4 @@
-import type { IntakePull, IntakeStatus } from '@factory/shared';
+import type { IntakePull, IntakeStatus, StoryView } from '@factory/shared';
 
 /** Anything that pulls stories into the Hub: GitHub, monday.com, Azure DevOps. */
 export interface Intake {
@@ -6,6 +6,8 @@ export interface Intake {
   readonly id: string;
   readonly status: IntakeStatus;
   pull(): Promise<IntakePull>;
+  /** Moves the story's tracker card to in-progress. Optional: providers without a configured target do nothing. */
+  markStarted?(story: StoryView): Promise<void>;
   start(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -43,6 +45,11 @@ export class CompositeIntake implements Intake {
       skipped: pulls.flatMap(({ skipped }) => skipped),
       error: pulls.map(({ error }) => error).filter((error) => error !== null).join('; ') || null,
     }));
+  }
+
+  /** The provider that imported the story does the write; the rest ignore it. */
+  async markStarted(story: StoryView): Promise<void> {
+    await Promise.all(this.#intakes.map((intake) => intake.markStarted?.(story) ?? Promise.resolve()));
   }
 
   async start(): Promise<void> {
