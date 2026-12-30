@@ -87,6 +87,8 @@ const tools = (): JobTools & { contexts: ModelContext[]; pinned: string[] } => {
       pinned.push(sha);
       return Promise.resolve();
     },
+    storyBranches: () => Promise.resolve([]),
+    createStoryBranch: () => Promise.reject(new Error('no story branch in this test')),
   };
 };
 

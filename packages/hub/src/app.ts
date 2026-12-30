@@ -12,6 +12,7 @@ import {
   reportRequest,
   sessionRequest,
   storyAnswerRequest,
+  storyBranchRequest,
   storySubmitRequest,
   workspaceCommitRequest,
   workspaceRequest,
@@ -21,6 +22,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { z, ZodError } from 'zod';
 import { type Intake } from './intake.js';
 import { type LimitsSource } from './limits.js';
+import { ensurePullRequest, type PullRequestOpener } from './pull-requests.js';
 import { type RepoStore } from './repos.js';
 import { roleCatalog } from './role-catalog.js';
 import { type HubStore, StoreError } from './store.js';
@@ -30,6 +32,17 @@ const jobParams = z.object({ id: z.coerce.number().int().positive() });
 const jobQuery = z.strictObject({ state: jobState.optional() });
 const storyParams = z.object({ id: z.string().min(1) });
 
+/** The branch name the Hub gives a story whose chief of staff did not name one. */
+const fallbackBranch = (storyId: string, title: string): string => {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '');
+  return `sf/${storyId.slice(0, 8)}${slug ? `-${slug}` : ''}`;
+};
+
 export function buildApp(
   store: HubStore,
   {
@@ -37,7 +50,14 @@ export function buildApp(
     limits,
     intake,
     repos,
-  }: { webRoot?: string; limits: LimitsSource; intake?: Intake | undefined; repos?: RepoStore | undefined },
+    pullRequests,
+  }: {
+    webRoot?: string;
+    limits: LimitsSource;
+    intake?: Intake | undefined;
+    repos?: RepoStore | undefined;
+    pullRequests?: PullRequestOpener | undefined;
+  },
 ): FastifyInstance {
   const app = Fastify();
   if (webRoot) app.register(fastifyStatic, { root: webRoot });
@@ -79,9 +99,14 @@ export function buildApp(
   app.get('/jobs', (request) => store.listJobs(jobQuery.parse(request.query).state));
   app.get('/jobs/:id', (request) => store.getJob(jobParams.parse(request.params).id));
   app.post('/jobs', (request, reply) => reply.code(201).send(store.enqueue(enqueueRequest.parse(request.body))));
-  app.post('/jobs/:id/report', (request) =>
-    store.report(jobParams.parse(request.params).id, reportRequest.parse(request.body)),
-  );
+  app.post('/jobs/:id/report', async (request) => {
+    const reported = store.report(jobParams.parse(request.params).id, reportRequest.parse(request.body));
+    if (reported.storyId !== null && pullRequests && repos)
+      await ensurePullRequest(store, repos, pullRequests, reported.storyId, (message) => {
+        request.log.warn(message);
+      });
+    return reported;
+  });
   app.post('/jobs/:id/context', (request, reply) => {
     store.recordContext(jobParams.parse(request.params).id, jobContextRequest.parse(request.body));
     return reply.code(204).send();
@@ -92,6 +117,21 @@ export function buildApp(
     if (!source.repository) throw new StoreError(400, 'The story does not name a repository');
     return source.repository;
   };
+  // The scoped branch tool behind the chief of staff's skill: the agent names a branch,
+  // the Hub validates the name and pushes with the credentials it alone holds.
+  app.post('/jobs/:id/story-branch', async (request) => {
+    if (!repos) throw new StoreError(404, 'No repositories are set up');
+    const { sessionId, attempt, name } = storyBranchRequest.parse(request.body);
+    const job = store.ownedJob(jobParams.parse(request.params).id, sessionId, attempt);
+    if (job.type !== 'triage' || job.storyId === null)
+      throw new StoreError(400, 'Only the triage job may give its story a branch');
+    const existing = store.storyState(job.storyId).branch;
+    if (existing !== null && existing !== name)
+      throw new StoreError(409, `The story already has branch ${existing}`);
+    const created = await repos.createBranch(repoOf(job), name);
+    store.recordBranchCreated(job.storyId, created, `agent:${String(job.claimedBy)}`);
+    return created;
+  });
   app.post('/jobs/:id/workspace', async (request) => {
     if (!repos) throw new StoreError(404, 'No repositories are set up');
     const { sessionId, attempt } = workspaceRequest.parse(request.body);
@@ -103,7 +143,18 @@ export function buildApp(
       return view;
     }
     if (job.type !== 'development') throw new StoreError(400, 'This job does not get a workspace');
-    const view = await repos.workspace(job.id, repoOf(job));
+    const repository = repoOf(job);
+    let branch: string | undefined;
+    if (job.storyId !== null) {
+      const state = store.storyState(job.storyId);
+      if (state.branch === null) {
+        // The chief of staff left it to the Hub: create the fallback branch now.
+        const created = await repos.createBranch(repository, fallbackBranch(job.storyId, state.title));
+        store.recordBranchCreated(job.storyId, created, 'hub');
+      }
+      branch = store.storyState(job.storyId).branch ?? undefined;
+    }
+    const view = await repos.workspace(job.id, repository, branch);
     store.recordWorkspace(job.id, { sessionId, attempt }, view.path);
     return view;
   });
@@ -112,7 +163,13 @@ export function buildApp(
     const { sessionId, attempt, sha } = workspaceCommitRequest.parse(request.body);
     const job = store.ownedJob(jobParams.parse(request.params).id, sessionId, attempt);
     if (job.type !== 'development') throw new StoreError(400, 'Only development jobs can pin commits');
-    await repos.pin(job.id, repoOf(job), sha);
+    const repository = repoOf(job);
+    await repos.pin(job.id, repository, sha);
+    const branch = job.storyId === null ? null : store.storyState(job.storyId).branch;
+    if (branch !== null) {
+      await repos.pushBranch(repository, branch, sha);
+      if (job.storyId !== null) store.recordBranchUpdated(job.storyId, { branch, sha });
+    }
     return reply.code(204).send();
   });
 
@@ -141,6 +198,11 @@ export function buildApp(
     if (!repos) throw new StoreError(404, 'No repositories are set up');
     const { owner, name } = repoParams.parse(request.params);
     return repos.context(`${owner}/${name}`);
+  });
+  app.get('/repos/:owner/:name/factory-branches', async (request) => {
+    if (!repos) throw new StoreError(404, 'No repositories are set up');
+    const { owner, name } = repoParams.parse(request.params);
+    return { branches: await repos.factoryBranches(`${owner}/${name}`) };
   });
 
   return app;

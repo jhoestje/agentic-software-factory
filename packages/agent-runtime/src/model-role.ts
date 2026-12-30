@@ -51,7 +51,7 @@ export function modelRole(
   };
 }
 
-async function repoSection(job: Parameters<RoleHandler>[0], hub: HubClient | undefined): Promise<string> {
+export async function repoSection(job: Parameters<RoleHandler>[0], hub: HubClient | undefined): Promise<string> {
   const payload = withSource.safeParse(job.payload).data;
   const repository = payload?.source?.repository;
   if (!hub || !repository) return '';

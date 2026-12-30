@@ -47,6 +47,8 @@ export const storyState = z.strictObject({
   plan: z.string().nullable(),
   /** The commit the developer produced. States saved before this field existed have none. */
   commit: z.string().nullable().default(null),
+  /** The remote branch the story's work lands on. States saved before this field existed have none. */
+  branch: z.string().nullable().default(null),
   /** The worktree the Hub checked out for development. Kept after a failure so the change can be inspected. */
   worktree: z.string().nullable().default(null),
   /** Why the plan was last sent back. */
@@ -71,6 +73,7 @@ export const initialState: StoryState = {
   criteria: [],
   plan: null,
   commit: null,
+  branch: null,
   worktree: null,
   lastReview: null,
   findings: null,
@@ -104,6 +107,12 @@ export const eventPayloads = {
   HumanAsked: z.strictObject({ reason: askReason, text: z.string(), stage: workStage }),
   /** The question was posted as a comment on the story's GitHub issue. `question` is the HumanAsked sequence. */
   QuestionPosted: z.strictObject({ question: z.number().int().positive(), url: z.string() }),
+  /** The Hub gave the story a remote branch at `base`. `adopted` means the branch already existed. */
+  BranchCreated: z.strictObject({ branch: z.string().min(1), base: z.string().min(1), adopted: z.boolean() }),
+  /** The Hub pushed the story's branch forward to `sha`. */
+  BranchUpdated: z.strictObject({ branch: z.string().min(1), sha: z.string().min(1) }),
+  /** The Hub opened a pull request for the story's branch. It stays open; merging is human. */
+  PullRequestOpened: z.strictObject({ branch: z.string().min(1), url: z.string() }),
   HumanAnswered: z.strictObject({ sequence: z.number().int().positive(), answer: z.string() }),
   RunFinished: z.strictObject({ stage }),
 };
@@ -132,9 +141,17 @@ export function apply(state: StoryState, { type, sequence, payload }: StoryEvent
       return { ...state, openJob: eventPayloads.JobQueued.parse(payload).jobId };
     case 'WorkspaceReady':
       return { ...state, worktree: eventPayloads.WorkspaceReady.parse(payload).path };
+    case 'BranchCreated': {
+      const { branch } = eventPayloads.BranchCreated.parse(payload);
+      if (state.branch !== null && state.branch !== branch)
+        throw new Error(`Event ${String(sequence)} gives the story a second branch`);
+      return { ...state, branch };
+    }
     case 'JobClaimed':
     case 'ModelJobContext':
     case 'QuestionPosted':
+    case 'BranchUpdated':
+    case 'PullRequestOpened':
     case 'RunFinished':
       return state;
     case 'JobReleased':
@@ -278,6 +295,6 @@ export function jobPayload(state: StoryState, target: WorkStage): Job['payload']
     case 'verification':
       return { ...base, criteria, plan, ...(state.commit && { commit: state.commit }) };
     case 'development':
-      return { ...base, criteria, plan, ...(findings && { findings }) };
+      return { ...base, criteria, plan, ...(findings && { findings }), ...(state.branch && { branch: state.branch }) };
   }
 }

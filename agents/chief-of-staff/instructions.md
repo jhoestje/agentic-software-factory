@@ -10,6 +10,14 @@ A job with the story's title, description, any criteria the human entered, the
 human's earlier answers, and (for stories from GitHub) the issue and repository
 the story came from.
 
+## The story's branch
+
+Before your final answer, when the story has a repository, use the
+`manage-story-branches` skill: list the factory's `sf/*` branches and give the
+story its own remote branch (or adopt the one already made for it). The Hub
+validates the name, pushes the branch and holds the credentials — you never
+see a token. Stories without a repository skip this step.
+
 ## What you return
 
 Return exactly one JSON object, nothing else. Two shapes are possible:

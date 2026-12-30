@@ -7,6 +7,7 @@ import { GitHubIntake, IntakeWatcher } from './github-intake.js';
 import { CompositeIntake, type Intake } from './intake.js';
 import { LimitsWatcher } from './limits.js';
 import { MondayIntake, MondayIntakeWatcher } from './monday-intake.js';
+import { GitHubPullRequests, ensurePullRequest } from './pull-requests.js';
 import { RepoStore } from './repos.js';
 import { HubStore } from './store.js';
 
@@ -63,7 +64,25 @@ const repos =
     ],
     token: process.env.HUB_GITHUB_TOKEN,
   });
-const app = buildApp(store, { webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)), limits, intake, repos });
+// Pull requests are opened through the same GitHub token; merging always stays with the human.
+const pullRequests = process.env.HUB_GITHUB_TOKEN
+  ? new GitHubPullRequests(process.env.HUB_GITHUB_TOKEN)
+  : undefined;
+const app = buildApp(store, {
+  webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)),
+  limits,
+  intake,
+  repos,
+  pullRequests,
+});
+// Stories that reached ready-for-review while the Hub was down still get their PR.
+if (repos && pullRequests) {
+  for (const story of store.listStories()) {
+    void ensurePullRequest(store, repos, pullRequests, story.id, (message) => {
+      console.log(message);
+    });
+  }
+}
 const sweep = setInterval(() => {
   store.releaseExpiredClaims();
 }, 5_000);

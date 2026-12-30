@@ -1,5 +1,15 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { ClaimRef, Job, JobOutcome, ModelContext, RegisterRequest, RegisterResponse, WorkspaceView } from '@factory/shared';
+import type {
+  ClaimRef,
+  Job,
+  JobOutcome,
+  ModelContext,
+  RegisterRequest,
+  RegisterResponse,
+  StoryBranchView,
+  WorkspaceView,
+} from '@factory/shared';
+import { z } from 'zod';
 import { HubClient, HubRefusedError, HubUnavailableError } from './hub-client.js';
 
 /** What a role may do besides producing a job's result. */
@@ -10,6 +20,10 @@ export interface JobTools {
   readonly workspace: () => Promise<WorkspaceView>;
   /** Keeps the commit this job produced reachable, under refs/factory/jobs/<id>. */
   readonly pinCommit: (sha: string) => Promise<void>;
+  /** Lists the factory's remote branches on the job's repository. */
+  readonly storyBranches: () => Promise<string[]>;
+  /** Gives the job's story a remote branch; the Hub validates the name and pushes it. */
+  readonly createStoryBranch: (name: string) => Promise<StoryBranchView>;
 }
 
 /** Runs one job and returns its JSON result. It must stop when the signal aborts. */
@@ -107,6 +121,12 @@ export async function runAgent(options: AgentOptions): Promise<void> {
   }
 
   async function execute(job: Job, cancelled: AbortSignal, sessionId: string): Promise<JobOutcome> {
+    const repository = (): string => {
+      const parsed = z.object({ source: z.object({ repository: z.string().nullable() }) }).safeParse(job.payload);
+      if (!parsed.success || !parsed.data.source.repository)
+        throw new Error('This job does not name a repository');
+      return parsed.data.source.repository;
+    };
     const tools: JobTools = {
       reportContext: async (context) => {
         try {
@@ -117,6 +137,9 @@ export async function runAgent(options: AgentOptions): Promise<void> {
       },
       workspace: () => hub.createWorkspace(sessionId, { jobId: job.id, attempt: job.attempt }),
       pinCommit: (sha) => hub.pinCommit(sessionId, { jobId: job.id, attempt: job.attempt }, sha),
+      storyBranches: async () => (await hub.factoryBranches(repository())).branches,
+      createStoryBranch: (name) =>
+        hub.createStoryBranch(sessionId, { jobId: job.id, attempt: job.attempt }, name),
     };
     try {
       return { state: 'done', result: await handler(job, cancelled, tools) };

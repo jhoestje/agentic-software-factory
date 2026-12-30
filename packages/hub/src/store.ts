@@ -22,7 +22,16 @@ import Database from 'better-sqlite3';
 import { type Limits } from './limits.js';
 import { roleCatalog } from './role-catalog.js';
 import { StoryLog } from './story-log.js';
-import { type EventPayload, type EventType, jobPayload, limitsOf, next, resultProblem, stageRole } from './workflow.js';
+import {
+  type EventPayload,
+  type EventType,
+  jobPayload,
+  limitsOf,
+  next,
+  resultProblem,
+  stageRole,
+  type StoryState,
+} from './workflow.js';
 
 /**
  * The database schema history. Append new entries; an entry that has been
@@ -410,6 +419,49 @@ export class HubStore {
     const detail = this.#stories.get(id);
     if (!detail) throw new StoreError(404, `Story ${id} does not exist`);
     return detail;
+  }
+
+  /** The latest run's workflow state (stage, branch, question, …) as replayed from events. */
+  storyState(id: string): StoryState {
+    const run = this.#stories.latestRun(id);
+    if (!run) throw new StoreError(404, `Story ${id} does not exist`);
+    return run.state;
+  }
+
+  /** Records the remote branch a story got. Repeating it is safe; a different branch is refused. */
+  recordBranchCreated(storyId: string, payload: EventPayload<'BranchCreated'>, actor: string): void {
+    this.#transaction(() => {
+      const run = this.#stories.latestRun(storyId);
+      if (!run) throw new StoreError(404, `Story ${storyId} does not exist`);
+      if (run.state.branch === payload.branch) return;
+      if (run.state.branch !== null)
+        throw new StoreError(409, `Story ${storyId} already has branch ${run.state.branch}`);
+      this.#record(run.id, 'BranchCreated', actor, payload);
+    });
+  }
+
+  /** Records the branch's push to `sha`. Repeating the same sha changes nothing. */
+  recordBranchUpdated(storyId: string, payload: EventPayload<'BranchUpdated'>): void {
+    this.#transaction(() => {
+      const run = this.#stories.latestRun(storyId);
+      if (!run) throw new StoreError(404, `Story ${storyId} does not exist`);
+      const already = this.#stories
+        .get(storyId)
+        ?.events.some(({ type, payload: data }) =>
+          type === 'BranchUpdated' && (data as EventPayload<'BranchUpdated'>).sha === payload.sha,
+        );
+      if (!already) this.#record(run.id, 'BranchUpdated', 'hub', payload);
+    });
+  }
+
+  /** Records the pull request opened for the story's branch. Only the first one lands. */
+  recordPullRequestOpened(storyId: string, payload: EventPayload<'PullRequestOpened'>): void {
+    this.#transaction(() => {
+      const run = this.#stories.latestRun(storyId);
+      if (!run) throw new StoreError(404, `Story ${storyId} does not exist`);
+      const already = this.#stories.get(storyId)?.events.some(({ type }) => type === 'PullRequestOpened');
+      if (!already) this.#record(run.id, 'PullRequestOpened', 'hub', payload);
+    });
   }
 
   /** Adds an event to a run and carries out what follows from it. Must run inside a transaction. */

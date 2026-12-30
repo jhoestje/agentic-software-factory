@@ -26,6 +26,8 @@
   loads a role's `agents/<role>` folder and `src/model-role.ts` runs it through
   a `ModelProvider`. `src/developer.ts` is the developer's tool loop
   (read/write/run/question/finish) inside a Hub-made worktree;
+  `src/chief-of-staff.ts` is the chief of staff's tool loop
+  (`list_story_branches`/`create_story_branch`, then the triage result);
   `src/projects.ts` loads `config/projects/<owner>--<repo>.yaml`, which sets
   the allowed commands, protected paths and the verify gate.
 - `packages/providers`: the `ModelProvider` interface and its Ollama
@@ -40,6 +42,14 @@
   the worktree to inspect.
   The token reaches git only as a per-call `http.extraHeader`; it never lands
   in a config, a remote URL, a log or an agent.
+- Story branches live under `sf/*` on the remote. The chief of staff names a
+  story's branch through `POST /jobs/:id/story-branch` (triage only); the Hub
+  validates the name, pushes with the credentials it alone holds and records
+  `BranchCreated`. The development worktree checks out the branch tip, the
+  pinned commit is pushed fast-forward-only (`BranchUpdated`), and
+  `src/pull-requests.ts` opens a pull request once the story reaches
+  ready-for-review (`PullRequestOpened`; idempotent, retried at Hub startup).
+  Merging always stays with the human.
 - `agents/<role>`: versioned harness folders (`harness.yaml`, `instructions.md`,
   `skills/`, `checks/`). Access declared in a harness is a promise, not an
   enforcement; the runtime and Hub enforce what a job can do.

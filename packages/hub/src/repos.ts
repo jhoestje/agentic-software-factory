@@ -8,6 +8,9 @@ import { StoreError } from './store.js';
 const exec = promisify(execFile);
 const repoName = /^[\w.-]+\/[\w.-]+$/;
 
+// Story branches live under sf/ on the remote; the Hub enforces the shape, agents only ever ask for a name.
+const branchName = /^sf\/[a-z0-9][a-z0-9._-]{0,62}$/;
+
 // Files that never help a role: locks, binaries and generated artifacts.
 const skipFile = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$|\.(png|jpe?g|gif|ico|pdf|zip|gz|woff2?|ttf|exe|dll|so|dylib|map)$/i;
 // What a role should see first; everything else follows in path order.
@@ -83,11 +86,49 @@ export class RepoStore {
     return { sha, subject, diff: cut ? `${diff.slice(0, maxDiffBytes)}\n…diff truncated` : diff, truncated: cut };
   }
 
-  /** Checks out the current head of the repository into a fresh worktree for a job. Detached: work happens on commits, not branches. */
-  async workspace(jobId: number, name: string): Promise<WorkspaceView> {
+  /** Checks out the current head of the repository (or the story branch's tip) into a fresh worktree for a job. Detached: work happens on commits, not branches. */
+  async workspace(jobId: number, name: string, branch?: string): Promise<WorkspaceView> {
     const dir = await this.#cloneOf(name);
-    const sha = (await this.#git(dir, 'rev-parse', 'HEAD')).trim();
+    const ref = branch ? `refs/heads/${branch}` : 'HEAD';
+    const sha = (await this.#git(dir, 'rev-parse', '--verify', `${ref}^{commit}`).catch(() => '')).trim();
+    if (!sha) throw new StoreError(404, `${name} has no branch ${branch ?? 'HEAD'}`);
     return this.#workspaceAt(dir, name, `job-${String(jobId)}`, sha);
+  }
+
+  /** The factory's remote branches on the repository (everything under refs/heads/sf/). */
+  async factoryBranches(name: string): Promise<string[]> {
+    const dir = await this.#cloneOf(name);
+    return (await this.#git(dir, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/sf'))
+      .split('\n')
+      .filter((line) => line !== '');
+  }
+
+  /**
+   * Gives a story its own remote branch at the default branch's head and pushes it,
+   * or adopts a matching branch that already exists. The name must be a `sf/…` name.
+   */
+  async createBranch(name: string, branch: string): Promise<{ branch: string; base: string; adopted: boolean }> {
+    if (!branchName.test(branch)) throw new StoreError(400, `Branch names must look like sf/<words-with-dashes>`);
+    const dir = await this.#cloneOf(name);
+    const existing = (await this.#git(dir, 'rev-parse', '--verify', `refs/heads/${branch}^{commit}`).catch(() => '')).trim();
+    if (existing) return { branch, base: existing, adopted: true };
+    const base = (await this.#git(dir, 'rev-parse', 'HEAD')).trim();
+    await this.#git(dir, 'push', 'origin', `HEAD:refs/heads/${branch}`);
+    await this.#git(dir, 'update-ref', `refs/heads/${branch}`, base);
+    return { branch, base, adopted: false };
+  }
+
+  /** Pushes a job's commit onto the story's branch. Fast-forward only; the branch must exist. */
+  async pushBranch(name: string, branch: string, sha: string): Promise<void> {
+    if (!branchName.test(branch)) throw new StoreError(400, `Branch names must look like sf/<words-with-dashes>`);
+    const dir = await this.#commitDirectory(name, sha);
+    const tip = (await this.#git(dir, 'rev-parse', '--verify', `refs/heads/${branch}^{commit}`).catch(() => '')).trim();
+    if (!tip) throw new StoreError(404, `${name} has no branch ${branch}`);
+    if (tip === sha) return;
+    const ff = await this.#git(dir, 'merge-base', '--is-ancestor', `refs/heads/${branch}`, sha).then(() => true, () => false);
+    if (!ff) throw new StoreError(409, `${sha} does not build on ${branch}; fetch and rebase the worktree first`);
+    await this.#git(dir, 'push', 'origin', `${sha}:refs/heads/${branch}`);
+    await this.#git(dir, 'update-ref', `refs/heads/${branch}`, sha);
   }
 
   async verificationWorkspace(jobId: number, attempt: number, name: string, sha: string): Promise<WorkspaceView> {
@@ -156,7 +197,7 @@ export class RepoStore {
     delete env.HUB_GITHUB_TOKEN;
     delete env.HUB_MONDAY_TOKEN;
     delete env.HUB_ADO_TOKEN;
-    if (this.#options.token && (args[0] === 'fetch' || args[0] === 'clone')) {
+    if (this.#options.token && (args[0] === 'fetch' || args[0] === 'clone' || args[0] === 'push')) {
       env.GIT_CONFIG_COUNT = '2';
       env.GIT_CONFIG_KEY_0 = 'http.extraHeader';
       env.GIT_CONFIG_VALUE_0 = `Authorization: Basic ${Buffer.from(`x-access-token:${this.#options.token}`).toString('base64')}`;

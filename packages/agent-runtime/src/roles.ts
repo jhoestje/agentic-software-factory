@@ -1,5 +1,6 @@
 import { AnthropicModelProvider, type ModelProvider, OllamaModelProvider, OpenAIModelProvider } from '@factory/model-provider';
 import type { RoleHandler } from './agent.js';
+import { chiefOfStaffRole } from './chief-of-staff.js';
 import { developerRole } from './developer.js';
 import { loadHarness } from './harness.js';
 import { HubClient } from './hub-client.js';
@@ -37,7 +38,15 @@ export function roleHandler(role: string, options: RoleOptions = {}): RoleHandle
   switch (role) {
     case 'echo':
       return (job) => Promise.resolve(job.payload);
-    case 'chief-of-staff':
+    case 'chief-of-staff': {
+      if (!options.model) throw new Error(`A ${role} agent needs "model" in its config file`);
+      return chiefOfStaffRole(
+        loadHarness(options.harness ?? `agents/${role}`),
+        modelProvider(options),
+        options.model,
+        options.hubUrl === undefined ? undefined : new HubClient(options.hubUrl),
+      );
+    }
     case 'architect':
     case 'critic': {
       if (!options.model) throw new Error(`A ${role} agent needs "model" in its config file`);

@@ -219,10 +219,16 @@ pnpm agent config/agents/chief-of-staff-local.json   # terminal 2
 
 Its behavior lives in [`agents/chief-of-staff/`](agents/chief-of-staff):
 `harness.yaml` names the instructions, skills and checks that are joined into
-the model's system prompt. The agent gets one correction try when the reply
-does not match the stage's result shape; a model that still cannot answer
-fails the job and the Hub asks the human. Everything sent to the model and
-its reply is recorded in the story's events as `ModelJobContext`.
+the model's system prompt. Before its final answer it may use two scoped
+branch tools — `list_story_branches` and `create_story_branch` — to give the
+story its remote `sf/*` branch (or adopt an existing one). The Hub is the
+gateway: it validates the name, pushes the branch and holds the credentials;
+the model only ever sends a name. A story whose chief of staff names no
+branch gets a `sf/<story>-<slug>` fallback at development time. A malformed
+triage result is sent back for correction; a model that still cannot answer
+after eight turns fails the job and the Hub asks the human. Everything sent
+to the model and its reply is recorded in the story's events as
+`ModelJobContext`.
 
 ### The architect
 
@@ -322,8 +328,11 @@ an allow-list of commands, a list of protected paths, a `verify` command
 that must pass before `finish` commits the work, and `turns` — how many tool
 calls a job may make before it is given up as stuck (default 60; the loop
 ends early on `finish` or `question`, so it is a thrash guard, not a
-budget). The commit is pinned under
-`refs/factory/` so the verifier can check it later.
+budget). The worktree sits on the story's `sf/*` branch tip, the commit is
+pinned under `refs/factory/` so the verifier can check it later, and the
+Hub pushes it to the story's branch (fast-forward only). When the verifier
+passes and the story reaches ready-for-review, the Hub opens a pull request
+from that branch through the GitHub token; merging always stays with you.
 
 ```sh
 pnpm agent config/agents/developer-local.json
@@ -360,17 +369,19 @@ it must stop when its abort signal fires.
 | GET | `/jobs`, `/jobs?state=pending`, `/jobs/:id` | Inspect the queue |
 | POST | `/jobs` | Queue a job |
 | POST | `/jobs/:id/context` | Record what a job sent a model and its reply |
-| POST | `/jobs/:id/workspace` | Create a development worktree or check out a story verification job's developer commit in a separate worktree |
-| POST | `/jobs/:id/workspace/commit` | Pin the commit a development job produced |
+| POST | `/jobs/:id/story-branch` | Give the story its `sf/*` remote branch (triage job only); the Hub pushes it |
+| POST | `/jobs/:id/workspace` | Create a development worktree on the story's branch (or check out a story verification job's developer commit in a separate worktree) |
+| POST | `/jobs/:id/workspace/commit` | Pin the commit a development job produced and push it to the story's branch |
 | GET | `/repos/:owner/:name/context` | Read-only snapshot of an allowed repository: file list and contents |
 | GET | `/repos/:owner/:name/commits/:sha` | The diff one commit makes |
+| GET | `/repos/:owner/:name/factory-branches` | The repository's `sf/*` story branches |
 | POST | `/jobs/:id/report` | Record `done` or `failed` |
 | GET | `/stories` | Stories, their stage and whether they need the human |
 | POST | `/stories` | Submit a story (title, description, optional criteria) and queue its first job |
 | GET | `/stories/:id` | One story, its open question and its event history |
 | POST | `/stories/:id/answer` | Answer the open question, named by its `sequence` |
-| GET | `/intake` | Whether GitHub intake is on, and its latest pull |
-| POST | `/intake/pull` | Pull from GitHub now |
+| GET | `/intake` | Whether story intake is on, and its latest pull |
+| POST | `/intake/pull` | Pull from the configured story sources now |
 
 For example, in a POSIX shell such as Git Bash:
 

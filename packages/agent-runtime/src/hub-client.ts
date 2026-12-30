@@ -1,6 +1,8 @@
 import {
   type ClaimRef,
   claimResponse,
+  type FactoryBranchesView,
+  factoryBranchesView,
   type HeartbeatResponse,
   heartbeatResponse,
   type Job,
@@ -13,6 +15,8 @@ import {
   type RepoContext,
   repoContext,
   registerResponse,
+  type StoryBranchView,
+  storyBranchView,
   type WorkspaceView,
   workspaceView,
 } from '@factory/shared';
@@ -63,6 +67,16 @@ export class HubClient {
 
   async pinCommit(sessionId: string, { jobId, attempt }: ClaimRef, sha: string): Promise<void> {
     await this.#post(`/jobs/${String(jobId)}/workspace/commit`, { sessionId, attempt, sha });
+  }
+
+  /** The factory's remote branches on a repository; read-only. */
+  async factoryBranches(ownerName: string): Promise<FactoryBranchesView> {
+    return factoryBranchesView.parse(await this.#get(`/repos/${ownerName}/factory-branches`));
+  }
+
+  /** The scoped branch tool: the chief of staff names a branch, the Hub validates and pushes it. */
+  async createStoryBranch(sessionId: string, { jobId, attempt }: ClaimRef, name: string): Promise<StoryBranchView> {
+    return storyBranchView.parse(await this.#post(`/jobs/${String(jobId)}/story-branch`, { sessionId, attempt, name }));
   }
 
   async postContext(sessionId: string, { jobId, attempt }: ClaimRef, context: ModelContext): Promise<void> {

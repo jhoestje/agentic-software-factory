@@ -133,6 +133,17 @@ export type WorkspaceView = z.infer<typeof workspaceView>;
 export const workspaceCommitRequest = z.strictObject({ ...workspaceRequest.shape, sha: z.string().min(1) });
 export type WorkspaceCommitRequest = z.infer<typeof workspaceCommitRequest>;
 
+/** The chief of staff asks the Hub to give its story a remote branch. The Hub validates the name, never the agent. */
+export const storyBranchRequest = z.strictObject({ ...workspaceRequest.shape, name: z.string().min(1).max(80) });
+export type StoryBranchRequest = z.infer<typeof storyBranchRequest>;
+
+/** The branch a story's work lands on, and the commit it started from. `adopted` means the branch already existed. */
+export const storyBranchView = z.object({ branch: z.string(), base: z.string(), adopted: z.boolean() });
+export type StoryBranchView = z.infer<typeof storyBranchView>;
+
+export const factoryBranchesView = z.object({ branches: z.array(z.string()) });
+export type FactoryBranchesView = z.infer<typeof factoryBranchesView>;
+
 export const jobContextRequest = z.strictObject({
   sessionId: z.string().min(1),
   attempt: z.number().int().positive(),
