@@ -9,9 +9,25 @@ commands:
   - npm --prefix frontend ci
   - npm --prefix frontend run build
 verification:
+  setup:
+    - npm --prefix frontend ci
   smoke:
     start: mvn -f backend/pom.xml -q spring-boot:run
     path: /api/products
+  ui:
+    start: 'npm --prefix frontend run dev -- --host {host} --port {port} --strictPort'
+    path: /
+    # The verifier model writes extra per-story browser checks from the
+    # acceptance criteria, plan and diff; they run like the scenarios below.
+    generate: true
+    scenarios:
+      - name: Open the login form from the storefront
+        path: /
+        steps:
+          - { action: click, role: button, name: Login }
+          - { action: path, path: /login }
+          - { action: visible, role: heading, name: Login }
+          - { action: visible, role: textbox, name: Username }
 protected:
   - .github/**
 rules:

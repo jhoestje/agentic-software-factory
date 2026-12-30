@@ -14,6 +14,23 @@ verification:
   # smoke:
   #   start: pnpm start
   #   path: /health
+  # ui:
+  #   start: 'pnpm dev --host {host} --port {port} --strictPort'
+  #   path: /
+  #   # Optional installed browser channel instead of Playwright's Chromium:
+  #   # channel: msedge
+  #   # Let the verifier model write per-story browser checks from the
+  #   # acceptance criteria, plan and diff; they run like scenarios.
+  #   generate: true
+  #   scenarios:
+  #     - name: Home page renders
+  #       path: /
+  #       steps:
+  #         - { action: visible, role: heading, name: Home }
+  # Step actions: visible/click/fill use {role, name}; path waits for a URL;
+  # text requires page text; style checks computed CSS of an element holding
+  # text, e.g. { action: style, text: hello, property: background-color,
+  # value: 'rgb(255, 0, 0)' }.
 protected:
   - .github/**
   - AGENTS.md

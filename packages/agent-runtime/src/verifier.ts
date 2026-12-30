@@ -6,7 +6,8 @@ import type { Harness } from './harness.js';
 import type { HubClient } from './hub-client.js';
 import { modelRole } from './model-role.js';
 import { loadProject } from './projects.js';
-import { runCheck, smokeTest } from './verification-process.js';
+import { generateUIScenarios, runUIScenarios } from './ui-verification.js';
+import { runCheck, withApp } from './verification-process.js';
 
 const payloadShape = z.object({
   source: z.object({ repository: z.string().regex(/^[\w.-]+\/[\w.-]+$/) }),
@@ -39,13 +40,24 @@ export function verifierRole(
 
     const evidence = [`Tests passed: ${verify}.`];
     if (verification.smoke) {
-      const smoke = await smokeTest(verification.smoke, worktree.path, signal);
+      const smoke = await withApp(verification.smoke, worktree.path, signal, () => Promise.resolve());
       if (!smoke.ok)
         return { outcome: 'reject', findings: [`Smoke check (${verification.smoke.start}): ${smoke.evidence}.`], checks: [] };
       evidence.push(`Smoke check (${verification.smoke.start}): ${smoke.evidence}.`);
-    } else {
-      evidence.push('No smoke check is configured; the application was not started.');
-    }
+    } else evidence.push('No HTTP smoke check is configured.');
+
+    const ui = verification.ui;
+    if (ui) {
+      const generated = ui.generate ? await generateUIScenarios(provider, model, job, hub, signal, tools) : [];
+      const check = await withApp(ui, worktree.path, signal, (origin, running) =>
+        runUIScenarios({ ...ui, scenarios: [...ui.scenarios, ...generated] }, origin, running));
+      if (!check.ok) return { outcome: 'reject', findings: [`UI app startup: ${check.evidence}.`], checks: [] };
+      const { state, evidence: browserEvidence } = check.result;
+      if (state === 'unavailable') return { outcome: 'question', question: browserEvidence };
+      if (state === 'failed') return { outcome: 'reject', findings: [browserEvidence], checks: [] };
+      evidence.push(browserEvidence);
+    } else evidence.push('No live browser scenarios ran; do not infer UI behavior from the HTTP probe.');
+
     signal.throwIfAborted();
     return modelRole(harness, provider, model, hub, `\n\nIndependent checks at ${commit}:\n${evidence.join('\n')}`)(
       job, signal, tools,

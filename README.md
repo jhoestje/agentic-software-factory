@@ -262,10 +262,38 @@ honor `HOST` and `PORT` (also exposed as `SERVER_ADDRESS` and `SERVER_PORT` for
 Spring Boot). Use `verification.setup` for dependency installation or other
 setup in the fresh checkout.
 
-Failed tests or smoke checks send findings back to development. After the
-configured checks pass, the verifier judges every acceptance criterion using the
-diff and the check results. A smoke test is not a browser test; if the checks
-and diff do not prove a criterion, the verifier asks for the missing evidence.
+For generated UI, enable `verification.ui` in the project file. The
+[`test-generated-ui` skill](agents/verifier/skills/test-generated-ui/SKILL.md)
+uses evidence from headless Playwright scenarios against the running app. The
+runtime opens each scenario in a fresh browser context and stops the browser
+and app when verification ends. Install Chromium on the verifier host once:
+
+```sh
+pnpm --filter @factory/agent-runtime exec playwright install chromium
+```
+
+Alternatively set `verification.ui.channel` to `chrome` or `msedge` to use
+an installed browser. See [`example.yaml`](config/projects/example.yaml) for
+the project config. The app must listen on the supplied `HOST` and `PORT`,
+or use `{host}` and `{port}` placeholders in the start command. Use
+same-origin assets and APIs for browser scenarios. Steps can click, fill a
+test value, assert a visible element by accessible role and name, assert the
+URL path, assert visible page text (`text`), and assert a computed CSS
+property of the element holding some text (`style`, e.g.
+`background-color: rgb(255, 0, 0)`). Each scenario needs at least one
+assertion. Never use real credentials in a scenario.
+
+With `verification.ui.generate: true` the verifier model also writes
+per-story browser checks from the acceptance criteria, plan and diff before
+the app starts. They are validated against the same step schema — data, not
+code — and run after the configured scenarios as `Generated UI check`
+evidence. A malformed generation retries once, then fails the job.
+
+Failed tests, smoke checks or browser scenarios send findings back to
+development. After the configured checks pass, the verifier judges each
+criterion using the diff and the evidence. If a required UI behavior was not
+tested, the verifier asks for the missing check rather than treating an HTTP
+response or unrelated scenario as proof.
 
 ```sh
 pnpm agent config/agents/verifier-local.json

@@ -1,9 +1,9 @@
 # Verifier harness: system prompt, skills and declared access.
 # The runtime enforces access; this file declares it.
 role: verifier
-version: 2
+version: 3
 instructions: instructions.md
-skills: [verify-change]
+skills: [verify-change, test-generated-ui]
 policies: []
 checks: [verdict-evidence]
 access:
@@ -11,4 +11,5 @@ access:
   plan: read
   repository: read
   commands: configured checks only
-  network: loopback smoke probe
+  network: configured loopback app checks
+  browser: configured UI scenarios

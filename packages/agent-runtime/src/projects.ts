@@ -3,6 +3,42 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
 
+const appPath = z.string().regex(/^\/(?!\/)[^\s\\#]*$/);
+const app = z.strictObject({
+  start: z.string().min(1),
+  path: appPath,
+  timeoutMs: z.number().int().min(100).max(10 * 60_000).default(120_000),
+});
+export type VerificationApp = z.infer<typeof app>;
+
+const target = {
+  role: z.enum([
+    'alert', 'banner', 'button', 'checkbox', 'combobox', 'dialog', 'heading', 'img', 'link', 'listitem',
+    'main', 'menuitem', 'navigation', 'option', 'radio', 'region', 'status', 'switch', 'tab', 'textbox',
+  ]),
+  name: z.string().min(1),
+};
+export const uiStep = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('visible'), ...target }),
+  z.strictObject({ action: z.literal('click'), ...target }),
+  z.strictObject({ action: z.literal('fill'), ...target, value: z.string() }),
+  z.strictObject({ action: z.literal('path'), path: appPath }),
+  z.strictObject({ action: z.literal('text'), text: z.string().min(1) }),
+  z.strictObject({ action: z.literal('style'), text: z.string().min(1), property: z.string().min(1), value: z.string().min(1) }),
+]);
+export type UIStep = z.infer<typeof uiStep>;
+
+const asserts = new Set(['visible', 'path', 'text', 'style']);
+export const uiScenario = z.strictObject({
+  name: z.string().min(1),
+  path: appPath,
+  steps: z.array(uiStep).min(1).max(15).refine(
+    (steps) => steps.some(({ action }) => asserts.has(action)),
+    'A UI scenario must assert visibility, text, style or a URL path',
+  ),
+});
+export type UIScenario = z.infer<typeof uiScenario>;
+
 /** What the factory knows about a target repository (agent-harness layout: per-project file, agent cannot edit it). */
 export const projectConfig = z.strictObject({
   /** Must pass before a development job may finish (Q23). */
@@ -11,11 +47,21 @@ export const projectConfig = z.strictObject({
   commands: z.array(z.string().min(1)).min(1),
   verification: z.strictObject({
     setup: z.array(z.string().min(1)).default([]),
-    smoke: z.strictObject({
-      start: z.string().min(1),
-      path: z.string().regex(/^\/(?!\/)[^\s\\#]*$/),
-      timeoutMs: z.number().int().min(100).max(10 * 60_000).default(120_000),
-    }).optional(),
+    smoke: app.optional(),
+    ui: app.extend({
+      channel: z.enum(['chrome', 'msedge']).optional(),
+      scenarios: z.array(uiScenario).max(10).default([]),
+      /**
+       * Let the verifier model write story-specific browser checks from the
+       * acceptance criteria, plan and diff, then run them like `scenarios`.
+       * The checks are validated against the step schema and run in the same
+       * sandboxed browser; they are never code, only data.
+       */
+      generate: z.boolean().default(false),
+    }).refine(
+      (ui) => ui.generate || ui.scenarios.length > 0,
+      'UI verification needs scenarios or generated checks',
+    ).optional(),
   }).optional(),
   /** Paths the developer may not change. */
   protected: z.array(z.string()).default([]),

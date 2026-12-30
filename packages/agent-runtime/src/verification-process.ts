@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import type { ProjectConfig } from './projects.js';
+import type { VerificationApp } from './projects.js';
 
 const windows = process.platform === 'win32';
 const exec = promisify(execFile);
@@ -13,8 +13,17 @@ const toolchainEnv = [
   'MAVEN_HOME', 'M2_HOME', 'PNPM_HOME',
 ];
 
+export function verificationEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const key of toolchainEnv) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  return env;
+}
+
 function launch(command: string, cwd: string, extraEnv: NodeJS.ProcessEnv = {}) {
-  const env = Object.fromEntries(toolchainEnv.map((key) => [key, process.env[key]]));
+  const env = verificationEnv();
   const child = spawn(windows ? 'cmd.exe' : 'sh', [...(windows ? ['/d', '/c'] : ['-c']), command], {
     cwd,
     env: { ...env, ...extraEnv },
@@ -71,8 +80,7 @@ export async function runCheck(command: string, cwd: string, signal: AbortSignal
   }
 }
 
-type Smoke = NonNullable<NonNullable<ProjectConfig['verification']>['smoke']>;
-type SmokeResult = { ok: true; evidence: string } | { ok: false; evidence: string };
+type AppResult<T> = { ok: true; evidence: string; result: T } | { ok: false; evidence: string };
 
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -89,47 +97,58 @@ async function freePort(): Promise<number> {
   });
 }
 
-export async function smokeTest(smoke: Smoke, cwd: string, signal: AbortSignal): Promise<SmokeResult> {
+export async function withApp<T>(
+  app: VerificationApp, cwd: string, signal: AbortSignal,
+  run: (origin: string, signal: AbortSignal) => Promise<T>,
+): Promise<AppResult<T>> {
   const port = String(await freePort());
   signal.throwIfAborted();
-  const url = `http://127.0.0.1:${port}${smoke.path}`;
-  const proc = launch(smoke.start, cwd, { HOST: '127.0.0.1', PORT: port, SERVER_ADDRESS: '127.0.0.1', SERVER_PORT: port });
+  const host = '127.0.0.1';
+  const origin = `http://${host}:${port}`;
+  const command = app.start.replaceAll('{host}', host).replaceAll('{port}', port);
+  const proc = launch(command, cwd, { HOST: host, PORT: port, SERVER_ADDRESS: host, SERVER_PORT: port });
   const finished = new AbortController();
-  const timeout = AbortSignal.timeout(smoke.timeoutMs);
-  const stop = AbortSignal.any([signal, timeout, finished.signal]);
+  const stop = AbortSignal.any([signal, finished.signal]);
+  const running = check();
   try {
-    return await Promise.race([
-      proc.done.then((failure): SmokeResult => ({
+    return await Promise.race([running,
+      proc.done.then((failure): AppResult<T> => ({
         ok: false,
-        evidence: `App ${failure ?? 'exited'} before the smoke check succeeded`,
+        evidence: `App ${failure ?? 'exited'} before verification completed`,
       })),
-      probe(),
     ]);
   } finally {
     finished.abort();
-    await proc.stop();
+    try {
+      await proc.stop();
+    } finally {
+      await running.catch(() => undefined);
+    }
   }
 
-  async function probe(): Promise<SmokeResult> {
+  async function check(): Promise<AppResult<T>> {
+    const url = `${origin}${app.path}`;
+    const polling = AbortSignal.any([stop, AbortSignal.timeout(app.timeoutMs)]);
     let status: number | undefined;
-    while (!stop.aborted) {
+    while (!polling.aborted) {
       try {
         const response = await fetch(url, {
           redirect: 'manual',
-          signal: AbortSignal.any([stop, AbortSignal.timeout(1_000)]),
+          signal: AbortSignal.any([polling, AbortSignal.timeout(1_000)]),
         });
         await response.body?.cancel();
         status = response.status;
-        if (response.ok) return { ok: true, evidence: `GET ${smoke.path} returned HTTP ${String(status)}` };
+        if (response.ok) break;
       } catch {
         // The server may still be starting.
       }
-      await delay(200, undefined, { signal: stop }).catch(() => undefined);
+      await delay(200, undefined, { signal: polling }).catch(() => undefined);
     }
-    signal.throwIfAborted();
-    return {
+    stop.throwIfAborted();
+    if (status === undefined || status < 200 || status >= 300) return {
       ok: false,
-      evidence: `GET ${smoke.path} did not return 2xx before the timeout${status === undefined ? '' : ` (last HTTP ${String(status)})`}`,
+      evidence: `GET ${app.path} did not return 2xx before the timeout${status === undefined ? '' : ` (last HTTP ${String(status)})`}`,
     };
+    return { ok: true, evidence: `GET ${app.path} returned HTTP ${String(status)}`, result: await run(origin, stop) };
   }
 }

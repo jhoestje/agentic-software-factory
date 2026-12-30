@@ -2,9 +2,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HubClient, loadHarness, type JobTools, verifierRole } from '@factory/agent-runtime';
+import { HubClient, loadHarness, type JobTools, projectConfig, verifierRole } from '@factory/agent-runtime';
 import type { ModelProvider } from '@factory/model-provider';
 import type { Job } from '@factory/shared';
+import { chromium } from 'playwright';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const repository = 'chef/tasks';
@@ -27,6 +28,8 @@ const job: Job = {
 const pass = { outcome: 'pass', findings: [], checks: [{ criterion: 1, passed: true, evidence: 'GET /health returned HTTP 200' }] };
 const harness = loadHarness(fileURLToPath(new URL('../../../agents/verifier', import.meta.url)));
 const smoke = '  smoke:\n    start: node app.cjs\n    path: /health\n    timeoutMs: 2000\n';
+const browserChannel = process.env.FACTORY_TEST_BROWSER_CHANNEL;
+const browserAvailable = browserChannel === 'chrome' || browserChannel === 'msedge' || existsSync(chromium.executablePath());
 let directory: string;
 
 beforeEach(() => {
@@ -130,3 +133,147 @@ it('stops a running app when the verification claim is cancelled', async () => {
   const port = readFileSync(join(directory, 'port'), 'utf8');
   await expect(fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1_000) })).rejects.toThrow();
 });
+
+function uiFixture(heading = 'Signed in', generate = false, scenarios = true) {
+  const channel = browserChannel ? `    channel: ${browserChannel}\n` : '';
+  const generated = generate ? '    generate: true\n' : '';
+  const configured = scenarios ? `    scenarios:
+      - name: Continue from the landing page
+        path: /
+        steps:
+          - { action: fill, role: textbox, name: Username, value: fixture-user }
+          - { action: click, role: button, name: Continue }
+          - { action: path, path: '/done?username=fixture-user' }
+          - { action: visible, role: heading, name: ${heading} }
+` : '';
+  writeFileSync(join(directory, 'ui.cjs'), `
+    const [host, port] = process.argv.slice(2);
+    const server = require('node:http').createServer((req, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.end(new URL(req.url, 'http://127.0.0.1').pathname === '/done' ? '<h1>Signed in</h1>' : \`
+        <div id="banner" style="background-color: red; color: white">fixture-banner</div>
+        <form action="/done">
+          <label>Username <input name="username" required></label>
+          <button>Continue</button>
+        </form>
+      \`);
+    });
+    server.listen(Number(port), host, () => require('node:fs').writeFileSync('port', port));
+  `);
+  return fixture(`verification:
+  setup: [node setup.cjs]
+  ui:
+    start: 'node ui.cjs {host} {port}'
+    path: /
+${channel}${generated}${configured}`);
+}
+
+it('requires each configured browser scenario to assert an observable result', () => {
+  expect(projectConfig.safeParse({
+    verify: 'node test.cjs',
+    commands: ['node test.cjs'],
+    verification: { ui: {
+      start: 'node ui.cjs',
+      path: '/',
+      scenarios: [{ name: 'no assertion', path: '/', steps: [{ action: 'click', role: 'button', name: 'Continue' }] }],
+    } },
+  }).success).toBe(false);
+});
+
+it('asks for browser setup rather than passing or rejecting the change if the browser cannot start', async () => {
+  const { handle, tools, structured } = uiFixture();
+  const launch = vi.spyOn(chromium, 'launch').mockRejectedValueOnce(new Error('Browser missing'));
+  try {
+    await expect(handle(job, new AbortController().signal, tools)).resolves.toMatchObject({ outcome: 'question' });
+    expect(structured).not.toHaveBeenCalled();
+  } finally {
+    launch.mockRestore();
+  }
+  const port = readFileSync(join(directory, 'port'), 'utf8');
+  await expect(fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1_000) })).rejects.toThrow();
+});
+
+it.runIf(browserAvailable)('runs the app and drives a real browser through the configured UI, then stops the app', async () => {
+  const { handle, tools } = uiFixture();
+  await expect(handle(job, new AbortController().signal, tools)).resolves.toEqual(pass);
+  const content = tools.reportContext.mock.calls[0]?.[0].messages[1]?.content;
+  expect(content).toContain('UI browser scenario "Continue from the landing page" passed');
+  expect(content).toContain('visible heading "Signed in"');
+  const port = readFileSync(join(directory, 'port'), 'utf8');
+  await expect(fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1_000) })).rejects.toThrow();
+}, 25_000);
+
+it.runIf(browserAvailable)('rejects a failed browser assertion without asking the model and stops the app', async () => {
+  const { handle, tools, structured } = uiFixture('Missing title');
+  await expect(handle(job, new AbortController().signal, tools)).resolves.toEqual({
+    outcome: 'reject',
+    findings: ['UI browser scenario "Continue from the landing page" failed at: visible heading "Missing title".'],
+    checks: [],
+  });
+  expect(structured).not.toHaveBeenCalled();
+  const port = readFileSync(join(directory, 'port'), 'utf8');
+  await expect(fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1_000) })).rejects.toThrow();
+}, 25_000);
+
+it('allows generated checks without configured scenarios, but not an empty ui block', () => {
+  const base = { verify: 'x', commands: ['x'], verification: { ui: { start: 'x', path: '/' } } };
+  expect(projectConfig.safeParse(base).success).toBe(false);
+  expect(projectConfig.safeParse({
+    ...base,
+    verification: { ui: { start: 'x', path: '/', generate: true } },
+  }).success).toBe(true);
+});
+
+it('fails the job when the model cannot produce valid browser checks', async () => {
+  const { handle, tools, structured } = uiFixture('Signed in', true);
+  structured.mockResolvedValue({ scenarios: 'nope' });
+  await expect(handle(job, new AbortController().signal, tools)).rejects.toThrow('valid UI checks');
+  expect(structured).toHaveBeenCalledTimes(2);
+});
+
+it('records that no browser checks ran when the model generates none', async () => {
+  const { handle, tools, structured } = uiFixture('Signed in', true, false);
+  structured.mockResolvedValueOnce({ scenarios: [] });
+  await expect(handle(job, new AbortController().signal, tools)).resolves.toEqual(pass);
+  expect(structured).toHaveBeenCalledTimes(2);
+  const content = tools.reportContext.mock.calls[1]?.[0].messages[1]?.content;
+  expect(content).toContain('No browser checks ran');
+});
+
+it.runIf(browserAvailable)('runs browser checks the model generates for the story', async () => {
+  const { handle, tools, structured } = uiFixture('Signed in', true);
+  structured.mockResolvedValueOnce({
+    scenarios: [{
+      name: 'Red banner is visible',
+      path: '/',
+      steps: [
+        { action: 'text', text: 'fixture-banner' },
+        { action: 'style', text: 'fixture-banner', property: 'background-color', value: 'rgb(255, 0, 0)' },
+      ],
+    }],
+  });
+  await expect(handle(job, new AbortController().signal, tools)).resolves.toEqual(pass);
+  expect(structured).toHaveBeenCalledTimes(2);
+  const generated = tools.reportContext.mock.calls[0]?.[0];
+  expect(generated?.messages[0]?.content).toContain('browser checks');
+  const content = tools.reportContext.mock.calls[1]?.[0].messages[1]?.content;
+  expect(content).toContain('Generated UI check "Red banner is visible" passed');
+  expect(content).toContain('style background-color of text "fixture-banner"');
+  const port = readFileSync(join(directory, 'port'), 'utf8');
+  await expect(fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1_000) })).rejects.toThrow();
+}, 25_000);
+
+it.runIf(browserAvailable)('rejects a failed generated check without asking for a verdict and stops the app', async () => {
+  const { handle, tools, structured } = uiFixture('Signed in', true);
+  structured.mockResolvedValueOnce({
+    scenarios: [{ name: 'Missing banner', path: '/', steps: [{ action: 'text', text: 'no-such-text' }] }],
+  });
+  await expect(handle(job, new AbortController().signal, tools)).resolves.toEqual({
+    outcome: 'reject',
+    findings: ['Generated UI check "Missing banner" failed at: visible text "no-such-text".'],
+    checks: [],
+  });
+  expect(structured).toHaveBeenCalledTimes(1);
+  const port = readFileSync(join(directory, 'port'), 'utf8');
+  await expect(fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1_000) })).rejects.toThrow();
+}, 25_000);

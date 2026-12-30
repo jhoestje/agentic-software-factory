@@ -11,7 +11,7 @@ Goal: a pass means proven, not plausible.
    repository snapshot. Read the diff before judging anything.
 2. Write one check per criterion: `criterion` is its number from 1, `passed`
    is honest, `evidence` points at what proves it — a file or hunk in the
-   diff, an independent test or a smoke check.
+   diff, an independent test, a smoke check or a live browser check.
 3. `pass` requires every criterion checked and every check passed. `reject`
    requires at least one finding saying what to fix; findings go back to the
    developer, so make them actionable.
