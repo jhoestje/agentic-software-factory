@@ -137,7 +137,7 @@ interface JobRow {
 
 export class StoreError extends Error {
   constructor(
-    readonly statusCode: 400 | 404 | 409,
+    readonly statusCode: 400 | 404 | 409 | 503,
     message: string,
   ) {
     super(message);

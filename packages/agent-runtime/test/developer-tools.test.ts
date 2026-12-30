@@ -53,6 +53,8 @@ const fixture = () => ({
   pinCommit: vi.fn<JobTools['pinCommit']>(() => Promise.reject(new Error('Unexpected pin'))),
   storyBranches: () => Promise.resolve([]),
   createStoryBranch: () => Promise.reject(new Error('Unexpected branch')),
+  roleStatus: () => Promise.resolve([]),
+  startRole: () => Promise.reject(new Error('Unexpected spawn')),
 });
 const tool = (name: string, args: object) => ({ function: { name, arguments: args } });
 const run = (tools: JobTools) => developerRole(loadHarness(harnessDir), new OllamaModelProvider('http://ollama.test'), 'gpt-oss:20b', 'no-projects')(

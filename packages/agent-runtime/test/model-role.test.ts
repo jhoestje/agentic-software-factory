@@ -51,6 +51,8 @@ const tools = (): JobTools & { contexts: ModelContext[] } => {
     pinCommit: () => Promise.resolve(),
     storyBranches: () => Promise.resolve([]),
     createStoryBranch: () => Promise.reject(new Error('no story branch in this test')),
+    roleStatus: () => Promise.resolve([]),
+    startRole: () => Promise.reject(new Error('no spawn in this test')),
   };
 };
 
@@ -59,10 +61,11 @@ const ready = { outcome: 'ready', acceptanceCriteria: ['x works'], reasons: ['ke
 it('loads the real chief-of-staff harness into one system prompt', () => {
   const harness = loadHarness(harnessDir);
   expect(harness).toMatchObject({ role: 'chief-of-staff', version: 1 });
-  expect(harness.files).toHaveLength(4);
+  expect(harness.files).toHaveLength(5);
   expect(harness.systemPrompt).toContain('Chief of Staff');
   expect(harness.systemPrompt).toContain('Triage a story');
   expect(harness.systemPrompt).toContain('Manage the story');
+  expect(harness.systemPrompt).toContain('Manage the crew');
   expect(harness.systemPrompt).toContain('schema-complete');
 });
 

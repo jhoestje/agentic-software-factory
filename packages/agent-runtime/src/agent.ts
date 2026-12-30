@@ -1,11 +1,13 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type {
+  AgentView,
   ClaimRef,
   Job,
   JobOutcome,
   ModelContext,
   RegisterRequest,
   RegisterResponse,
+  StartRoleView,
   StoryBranchView,
   WorkspaceView,
 } from '@factory/shared';
@@ -24,6 +26,10 @@ export interface JobTools {
   readonly storyBranches: () => Promise<string[]>;
   /** Gives the job's story a remote branch; the Hub validates the name and pushes it. */
   readonly createStoryBranch: (name: string) => Promise<StoryBranchView>;
+  /** Lists the factory's agents and whether each is online. */
+  readonly roleStatus: () => Promise<AgentView[]>;
+  /** Brings a role's agent up on the Hub host; the Hub resolves the config and owns the process. */
+  readonly startRole: (role: string) => Promise<StartRoleView>;
 }
 
 /** Runs one job and returns its JSON result. It must stop when the signal aborts. */
@@ -140,6 +146,8 @@ export async function runAgent(options: AgentOptions): Promise<void> {
       storyBranches: async () => (await hub.factoryBranches(repository())).branches,
       createStoryBranch: (name) =>
         hub.createStoryBranch(sessionId, { jobId: job.id, attempt: job.attempt }, name),
+      roleStatus: () => hub.agents(),
+      startRole: (role) => hub.startRole(sessionId, { jobId: job.id, attempt: job.attempt }, role),
     };
     try {
       return { state: 'done', result: await handler(job, cancelled, tools) };

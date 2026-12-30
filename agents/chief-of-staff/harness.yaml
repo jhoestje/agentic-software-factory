@@ -3,12 +3,13 @@
 role: chief-of-staff
 version: 1
 instructions: instructions.md
-skills: [triage-story, manage-story-branches]
+skills: [triage-story, manage-story-branches, manage-crew]
 policies: [routing]
 checks: [triage-complete]
 access:
   story: read
   repository: read
   branches: manage
+  agents: manage
   commands: none
   network: none

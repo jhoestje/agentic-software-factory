@@ -1,0 +1,23 @@
+$ pnpm build && pnpm lint && vitest run
+$ tsc -b && pnpm --filter @factory/web build
+$ vite build
+[36mvite v8.4.4 [32mbuilding client environment for production...[36m[39m
+transforming...
+✓ 117 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.44 kB │ gzip:  0.28 kB
+dist/assets/index-xVTJsM1A.css    3.12 kB │ gzip:  1.12 kB
+dist/assets/index-CUqrNOxs.js   320.74 kB │ gzip: 96.98 kB
+
+[32m✓ built in 178ms[39m
+$ eslint . --max-warnings 0
+
+ RUN  v5.1.2 C:/workspace/johoco/software-factory
+
+
+ Test Files  22 passed (22)
+      Tests  250 passed | 4 skipped (254)
+   Start at  19:30:47
+   Duration  23.18s (tests 78%, import 17%, transform 3%, environment 2%)
+

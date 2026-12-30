@@ -30,6 +30,8 @@ verification:
           - { action: visible, role: textbox, name: Username }
 protected:
   - .github/**
+# The god-file guard: a changed file over 500 lines refuses finish until split.
+maxFileLines: 500
 rules:
   - Keep changes small and covered by tests.
   - Do not add dependencies without a reason stated in the summary.

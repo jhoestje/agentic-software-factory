@@ -18,6 +18,13 @@ story its own remote branch (or adopt the one already made for it). The Hub
 validates the name, pushes the branch and holds the credentials — you never
 see a token. Stories without a repository skip this step.
 
+## The crew
+
+Also before your final answer, use the `manage-crew` skill: check which
+agents are online and start the pipeline roles the story will need
+(`architect`, `critic`, `developer`, `verifier`). The Hub resolves the agent
+config and owns the process — you name only the role.
+
 ## What you return
 
 Return exactly one JSON object, nothing else. Two shapes are possible:

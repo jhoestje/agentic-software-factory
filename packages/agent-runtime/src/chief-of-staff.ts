@@ -17,6 +17,18 @@ const operations = {
       'Names must look like sf/<words-with-dashes>. The Hub validates the name and owns the credentials.',
     args: z.strictObject({ name: z.string().min(1).max(80) }),
   },
+  role_status: {
+    description: "Lists the factory's agents and whether each is online.",
+    args: z.strictObject({}),
+  },
+  start_role: {
+    description:
+      'Brings a role\'s agent up on the Hub host in its own window. ' +
+      'The Hub resolves the agent config and owns the process; call once per missing role.',
+    args: z.strictObject({
+      role: z.enum(['chief-of-staff', 'architect', 'critic', 'developer', 'verifier', 'echo']),
+    }),
+  },
 };
 const toolDefinitions: ToolDefinition[] = Object.entries(operations).map(([name, { description, args }]) => ({
   name,
@@ -37,7 +49,10 @@ export function chiefOfStaffRole(harness: Harness, provider: ModelProvider, mode
     `${harness.systemPrompt}\n\nYou may call tools before your final answer:\n` +
     `- list_story_branches — the factory's remote branches on this repository.\n` +
     `- create_story_branch — gives the story its remote branch (sf/<words-with-dashes>); the developer's commit will be pushed there.\n` +
-    `When the story has a repository, give it a branch unless one of the listed branches already fits. ` +
+    `- role_status — the factory's agents and whether each is online.\n` +
+    `- start_role — brings a missing role's agent up in its own window; call once per role.\n` +
+    `When the story has a repository, give it a branch unless one of the listed branches already fits, ` +
+    `and start any pipeline role the story will need that is offline. ` +
     'Then reply with only the result JSON ({outcome, ...}).';
 
   return async (job: Job, signal: AbortSignal, tools: JobTools): Promise<Job['result']> => {
@@ -83,17 +98,30 @@ export function chiefOfStaffRole(harness: Harness, provider: ModelProvider, mode
           say(JSON.stringify(branches), native);
           continue;
         }
-        if (native.name === 'create_story_branch') {
-          const parsed = operations.create_story_branch.args.safeParse(native.arguments);
+        if (native.name === 'role_status') {
+          const agents = await tools.roleStatus().catch((error: unknown) =>
+            [{ error: `Could not list agents: ${error instanceof Error ? error.message : String(error)}` }]);
+          say(JSON.stringify(agents), native);
+          continue;
+        }
+        if (native.name === 'create_story_branch' || native.name === 'start_role') {
+          const parsed = operations[native.name].args.safeParse(native.arguments);
           if (!parsed.success) {
             say(`Invalid arguments: ${z.prettifyError(parsed.error)}`, native);
             continue;
           }
           try {
-            const created = await tools.createStoryBranch(parsed.data.name);
-            say(JSON.stringify(created), native);
+            const answer =
+              native.name === 'create_story_branch'
+                ? await tools.createStoryBranch((parsed.data as { name: string }).name)
+                : await tools.startRole((parsed.data as { role: string }).role);
+            say(JSON.stringify(answer), native);
           } catch (error) {
-            say(`The Hub refused the branch: ${error instanceof Error ? error.message : String(error)}`, native);
+            say(
+              `The Hub refused ${native.name === 'create_story_branch' ? 'the branch' : 'the role'}: ` +
+                (error instanceof Error ? error.message : String(error)),
+              native,
+            );
           }
           continue;
         }

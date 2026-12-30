@@ -34,6 +34,14 @@ verification:
 protected:
   - .github/**
   - AGENTS.md
+# Optional write boundary: globs the developer may write; empty means
+# anywhere except protected. protected still wins inside scope.
+# scope:
+#   - src/**
+#   - docs/**
+# Optional god-file guard: a changed file over this many lines refuses finish
+# until it is split. Lockfiles and binaries never count. 50-50000.
+# maxFileLines: 400
 rules: []
 # How many tool calls one development job may make. The loop ends early when
 # the job finishes or asks a question, so this is a thrash guard, not a

@@ -25,7 +25,7 @@ afterEach(() => {
   rmSync(worktree, { recursive: true, force: true });
 });
 
-const job = (turns = 60): Job => ({
+const job = (turns = 60, projectExtra: Record<string, unknown> = {}): Job => ({
   id: 5,
   storyId: 'story-1',
   role: 'developer',
@@ -41,6 +41,7 @@ const job = (turns = 60): Job => ({
       protected: ['protected/**', 'package.json'],
       rules: [],
       turns,
+      ...projectExtra,
     },
   },
   state: 'claimed',
@@ -89,12 +90,14 @@ const tools = (): JobTools & { contexts: ModelContext[]; pinned: string[] } => {
     },
     storyBranches: () => Promise.resolve([]),
     createStoryBranch: () => Promise.reject(new Error('no story branch in this test')),
+    roleStatus: () => Promise.resolve([]),
+    startRole: () => Promise.reject(new Error('no spawn in this test')),
   };
 };
 
-const run = (provider: Fake, reporter: JobTools, turns?: number) =>
+const run = (provider: Fake, reporter: JobTools, turns?: number, projectExtra?: Record<string, unknown>) =>
   developerRole(loadHarness(harnessDir), provider, 'test-model', 'no-projects')(
-    job(turns),
+    job(turns, projectExtra),
     new AbortController().signal,
     reporter,
   );
@@ -118,6 +121,39 @@ it('loops read/write/run, gates finish on verify, and pins the commit', async ()
   if (!secondCall) throw new Error('no second call');
   expect(secondCall.at(-1)?.content).toContain('Verify failed');
   expect(reporter.contexts.length).toBeGreaterThanOrEqual(4);
+});
+
+it('refuses writes outside the configured scope while protected paths still win', async () => {
+  const provider = fake(
+    { action: 'write', path: 'docs/notes.md', content: 'x' },
+    { action: 'write', path: 'package.json', content: '{}' },
+    { action: 'write', path: 'src/feature.ts', content: 'export const f = 1;\n' },
+    { action: 'finish', summary: 'in scope' },
+  );
+  const reporter = tools();
+  const result = await run(provider, reporter, 60, { scope: ['src/**'] });
+  expect(result).toMatchObject({ outcome: 'ready' });
+  const feedback = provider.calls.map((call) => call.at(-1)?.content ?? '').join('\n');
+  expect(feedback).toContain("outside this job's write scope");
+  expect(feedback).toContain('protected');
+  expect(feedback).toContain('Wrote src/feature.ts');
+});
+
+it('refuses a finish that would commit a file over the line cap', async () => {
+  const big = `${'// filler\n'.repeat(55)}export const f = 1;\n`;
+  const provider = fake(
+    { action: 'write', path: 'src/feature.ts', content: big },
+    { action: 'finish', summary: 'too big' },
+    { action: 'write', path: 'src/feature.ts', content: 'export const f = 1;\n' },
+    { action: 'finish', summary: 'small enough' },
+  );
+  const reporter = tools();
+  const result = await run(provider, reporter, 60, { maxFileLines: 50 });
+  expect(result).toMatchObject({ outcome: 'ready', summary: 'small enough' });
+  expect(reporter.pinned).toHaveLength(1); // the over-limit finish never reached a commit
+  const feedback = provider.calls[2]?.at(-1)?.content ?? '';
+  expect(feedback).toContain('50-line limit');
+  expect(feedback).toContain('src/feature.ts');
 });
 
 it('refuses protected paths, escapes and unlisted commands', async () => {

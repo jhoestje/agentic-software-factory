@@ -64,6 +64,8 @@ const tools = (overrides: Partial<JobTools> = {}): JobTools & { contexts: ModelC
       created.push(name);
       return Promise.resolve({ branch: name, base: 'a'.repeat(40), adopted: false });
     },
+    roleStatus: () => Promise.resolve([]),
+    startRole: () => Promise.resolve({ role: 'developer', state: 'started', agent: 'developer-local' }),
     ...overrides,
   };
 };
@@ -98,6 +100,42 @@ it('lets the model look at the existing branches first', async () => {
   expect(reporter.created).toEqual(['sf/new-one']);
   const toolReplies = provider.calls.flat().filter((message) => message.role === 'tool');
   expect(toolReplies[0]?.content).toBe('["sf/existing"]');
+});
+
+it('checks the roster and starts missing roles through the Hub', async () => {
+  const started: string[] = [];
+  const provider = fake(
+    { content: '', toolCalls: [call('role_status', {})] },
+    { content: '', toolCalls: [call('start_role', { role: 'developer' })] },
+    { content: JSON.stringify(ready), toolCalls: [] },
+  );
+  const reporter = tools({
+    roleStatus: () =>
+      Promise.resolve([
+        { id: 'cos-1', role: 'chief-of-staff', model: 'm', configHash: 'h', status: 'online', registeredAt: 0, lastSeen: 0 },
+      ]),
+    startRole: (role) => {
+      started.push(role);
+      return Promise.resolve({ role, state: 'started', agent: 'dev-1' });
+    },
+  });
+  await run(provider, reporter);
+  expect(started).toEqual(['developer']);
+  const replies = (provider.calls.at(-1) ?? []).filter((message) => message.role === 'tool');
+  expect(replies[0]?.content).toContain('cos-1');
+  expect(replies[1]?.content).toContain('started');
+});
+
+it('hands a start_role refusal back to the model', async () => {
+  const provider = fake(
+    { content: '', toolCalls: [call('start_role', { role: 'verifier' })] },
+    { content: JSON.stringify(ready), toolCalls: [] },
+  );
+  const reporter = tools({ startRole: () => Promise.reject(new Error('No agent config names role verifier')) });
+  const result = await run(provider, reporter);
+  expect(result).toEqual(ready);
+  const refusal = provider.calls.flat().find((message) => message.role === 'tool');
+  expect(refusal?.content).toContain('The Hub refused the role');
 });
 
 it('hands the Hub refusal back to the model without throwing', async () => {

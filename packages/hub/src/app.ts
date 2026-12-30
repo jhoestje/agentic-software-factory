@@ -11,6 +11,7 @@ import {
   type RegisterResponse,
   reportRequest,
   sessionRequest,
+  startRoleRequest,
   storyAnswerRequest,
   storyBranchRequest,
   storySubmitRequest,
@@ -24,6 +25,7 @@ import { type Intake } from './intake.js';
 import { type LimitsSource } from './limits.js';
 import { ensurePullRequest, type PullRequestOpener } from './pull-requests.js';
 import { type RepoStore } from './repos.js';
+import { type AgentSpawner } from './spawn-agents.js';
 import { roleCatalog } from './role-catalog.js';
 import { type HubStore, StoreError } from './store.js';
 
@@ -51,12 +53,14 @@ export function buildApp(
     intake,
     repos,
     pullRequests,
+    spawner,
   }: {
     webRoot?: string;
     limits: LimitsSource;
     intake?: Intake | undefined;
     repos?: RepoStore | undefined;
     pullRequests?: PullRequestOpener | undefined;
+    spawner?: AgentSpawner | undefined;
   },
 ): FastifyInstance {
   const app = Fastify();
@@ -131,6 +135,16 @@ export function buildApp(
     const created = await repos.createBranch(repoOf(job), name);
     store.recordBranchCreated(job.storyId, created, `agent:${String(job.claimedBy)}`);
     return created;
+  });
+  // The scoped roster tool: the chief of staff names a role, the Hub resolves the
+  // agent config and spawns the process. The model never sees a command or env.
+  app.post('/jobs/:id/start-role', (request) => {
+    const { sessionId, attempt, role } = startRoleRequest.parse(request.body);
+    const job = store.ownedJob(jobParams.parse(request.params).id, sessionId, attempt);
+    if (job.type !== 'triage') throw new StoreError(400, 'Only the triage job may start roles');
+    if (!roleCatalog.some(({ name }) => name === role)) throw new StoreError(404, `Unknown role ${role}`);
+    if (!spawner) throw new StoreError(503, 'Role spawning is not set up');
+    return spawner.start(role);
   });
   app.post('/jobs/:id/workspace', async (request) => {
     if (!repos) throw new StoreError(404, 'No repositories are set up');

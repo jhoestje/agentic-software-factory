@@ -219,16 +219,21 @@ pnpm agent config/agents/chief-of-staff-local.json   # terminal 2
 
 Its behavior lives in [`agents/chief-of-staff/`](agents/chief-of-staff):
 `harness.yaml` names the instructions, skills and checks that are joined into
-the model's system prompt. Before its final answer it may use two scoped
-branch tools — `list_story_branches` and `create_story_branch` — to give the
-story its remote `sf/*` branch (or adopt an existing one). The Hub is the
-gateway: it validates the name, pushes the branch and holds the credentials;
-the model only ever sends a name. A story whose chief of staff names no
-branch gets a `sf/<story>-<slug>` fallback at development time. A malformed
+the model's system prompt. Before its final answer it may use four scoped
+tools — `list_story_branches` and `create_story_branch` to give the story its
+remote `sf/*` branch (or adopt an existing one), and `role_status` /
+`start_role` to bring a missing pipeline role's agent up in its own console
+window on the Hub host. The Hub is the gateway: it validates names, pushes
+branches, resolves agent configs and owns every credential and process; the
+model only ever sends a name or a role. A story whose chief of staff names
+no branch gets a `sf/<story>-<slug>` fallback at development time. A malformed
 triage result is sent back for correction; a model that still cannot answer
 after eight turns fails the job and the Hub asks the human. Everything sent
 to the model and its reply is recorded in the story's events as
-`ModelJobContext`.
+`ModelJobContext`. Spawned agents inherit the Hub's environment — set
+`JAVA_HOME`, `PATH` and any model-provider keys in the Hub's shell, and keep
+in mind a spawned agent keeps running after the Hub exits (it polls and
+reconnects).
 
 ### The architect
 
@@ -324,7 +329,10 @@ moves one tool call at a time: `read`, `write`, `run`, `question` and
 `finish`. The runtime uses the provider's native tool calls, with a JSON
 action in the assistant's text as a fallback. What it may do comes from
 `config/projects/<owner>--<repo>.yaml`:
-an allow-list of commands, a list of protected paths, a `verify` command
+an allow-list of commands, a list of protected paths, an optional write
+`scope` (globs the developer may write; writes outside it are refused),
+an optional `maxFileLines` god-file guard (a changed file over the cap
+refuses `finish` until it is split), a `verify` command
 that must pass before `finish` commits the work, and `turns` — how many tool
 calls a job may make before it is given up as stuck (default 60; the loop
 ends early on `finish` or `question`, so it is a thrash guard, not a
@@ -370,6 +378,7 @@ it must stop when its abort signal fires.
 | POST | `/jobs` | Queue a job |
 | POST | `/jobs/:id/context` | Record what a job sent a model and its reply |
 | POST | `/jobs/:id/story-branch` | Give the story its `sf/*` remote branch (triage job only); the Hub pushes it |
+| POST | `/jobs/:id/start-role` | Bring a role's agent up on the Hub host in its own window (triage job only) |
 | POST | `/jobs/:id/workspace` | Create a development worktree on the story's branch (or check out a story verification job's developer commit in a separate worktree) |
 | POST | `/jobs/:id/workspace/commit` | Pin the commit a development job produced and push it to the story's branch |
 | GET | `/repos/:owner/:name/context` | Read-only snapshot of an allowed repository: file list and contents |

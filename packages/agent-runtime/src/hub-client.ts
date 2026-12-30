@@ -1,4 +1,6 @@
 import {
+  type AgentView,
+  agentView,
   type ClaimRef,
   claimResponse,
   type FactoryBranchesView,
@@ -15,6 +17,8 @@ import {
   type RepoContext,
   repoContext,
   registerResponse,
+  type StartRoleView,
+  startRoleView,
   type StoryBranchView,
   storyBranchView,
   type WorkspaceView,
@@ -77,6 +81,16 @@ export class HubClient {
   /** The scoped branch tool: the chief of staff names a branch, the Hub validates and pushes it. */
   async createStoryBranch(sessionId: string, { jobId, attempt }: ClaimRef, name: string): Promise<StoryBranchView> {
     return storyBranchView.parse(await this.#post(`/jobs/${String(jobId)}/story-branch`, { sessionId, attempt, name }));
+  }
+
+  /** The factory's agents and whether each is online; read-only. */
+  async agents(): Promise<AgentView[]> {
+    return agentView.array().parse(await this.#get('/agents'));
+  }
+
+  /** The scoped roster tool: the chief of staff names a role, the Hub spawns its agent. */
+  async startRole(sessionId: string, { jobId, attempt }: ClaimRef, role: string): Promise<StartRoleView> {
+    return startRoleView.parse(await this.#post(`/jobs/${String(jobId)}/start-role`, { sessionId, attempt, role }));
   }
 
   async postContext(sessionId: string, { jobId, attempt }: ClaimRef, context: ModelContext): Promise<void> {

@@ -1,6 +1,6 @@
 # Software Factory - Open Decisions
 
-Last updated: 2026-12-26. Established choices live in
+Last updated: 2026-12-29. Established choices live in
 `software-factory-plan.md`; this file contains only unresolved choices.
 Keep proposals distinct from decisions.
 
@@ -13,6 +13,42 @@ Keep proposals distinct from decisions.
 3. **Agent harnesses:** Role access and Docker isolation are agreed (plan Q31,
    Q32). Still open: exact manifest fields, shared-vs-role-only skills, and
    how harness versions are recorded with each run.
+
+## Chief of Staff coordinator scope (decide as we go)
+
+The CoS is moving from a one-shot triage answer to an active coordinator.
+Each item below is an open choice, not a commitment; ordering suggestion was
+spawn → scope → visibility → grouping → topology.
+
+- **Worker spawning — DECIDED 2026-12-29:** Option (b). The CoS has scoped
+  `role_status`/`start_role` tools via `AgentSpawner` and
+  `POST /jobs/:id/start-role` (triage only): the Hub validates the role
+  against the catalog, resolves `config/agents/*.json` by role, stays
+  idempotent against online agents plus a 15s per-role cooldown, and spawns
+  each agent in its own console window (`cmd /c start`, detached on
+  non-Windows). Spawned agents inherit the Hub's environment and keep
+  polling if the Hub exits. Still open: whether spawned agents should be
+  reaped when the Hub exits, and per-job spawn caps.
+- **Write scope — DECIDED 2026-12-29:** Built both guards. `scope` (write
+  globs, `protected` still wins inside scope) is refused at `write` time in
+  `developer.ts`; `maxFileLines` refuses `finish` on a changed file over the
+  cap (lockfiles/binaries excluded). Conventional feature directories stay
+  convention-only via `rules`/`scope` — no enforcement added.
+- **CoS visibility — DEFERRED 2026-12-29, option later:** A
+  `list_stories`-style tool (sibling stories, open questions, queue depth)
+  stays out for now; revisit if buffering becomes useful. Would be the
+  prerequisite for grouping; ties to the "Connectors" bullet below.
+- **Story grouping — DECIDED 2026-12-29:** No. One run per story; the
+  pipeline stays as it is. The "Connectors" bullet below keeps the
+  source-grouping question for connectors only.
+- **Topology selection — DECIDED 2026-12-29:** Keep the fixed sequential
+  pipeline (triage → planning → plan-review → development → verification).
+  No parallel swarm; the one-vs-two-architects stub
+  (`agents/chief-of-staff/policies/routing.yaml`) remains the only planned
+  fork. Relates to "Parallel code candidates" below.
+- **Autopilot merge:** The spec's "CoS authorizes autonomous merge" conflicts
+  with the standing human-merge rule — stays human until evidence says
+  otherwise; see "Automated merge" below.
 
 ## Before the first autonomous PR
 

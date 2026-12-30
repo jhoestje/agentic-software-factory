@@ -144,6 +144,18 @@ export type StoryBranchView = z.infer<typeof storyBranchView>;
 export const factoryBranchesView = z.object({ branches: z.array(z.string()) });
 export type FactoryBranchesView = z.infer<typeof factoryBranchesView>;
 
+/** The chief of staff asks the Hub to bring a role's agent up. A role name only — the Hub resolves the config and owns the process. */
+export const startRoleRequest = z.strictObject({ ...workspaceRequest.shape, role: name });
+export type StartRoleRequest = z.infer<typeof startRoleRequest>;
+
+/** What the Hub did with a start-role request: an agent is online, one is registering (recently spawned), or one was just spawned. */
+export const startRoleView = z.object({
+  role: z.string(),
+  state: z.enum(['already-online', 'starting', 'started']),
+  agent: z.string().nullable(),
+});
+export type StartRoleView = z.infer<typeof startRoleView>;
+
 export const jobContextRequest = z.strictObject({
   sessionId: z.string().min(1),
   attempt: z.number().int().positive(),

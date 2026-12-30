@@ -65,6 +65,18 @@ export const projectConfig = z.strictObject({
   }).optional(),
   /** Paths the developer may not change. */
   protected: z.array(z.string()).default([]),
+  /**
+   * Path globs the developer may write (the progressive-disclosure boundary).
+   * Empty means anywhere except `protected`. `protected` still wins when a
+   * path matches both.
+   */
+  scope: z.array(z.string()).default([]),
+  /**
+   * A file the job changed may not grow past this many lines at finish — the
+   * god-file guard. Refuses the finish so the model splits the file first.
+   * Lockfiles and known binary formats are never counted.
+   */
+  maxFileLines: z.number().int().min(50).max(50_000).optional(),
   /** Conventions the model should follow, shown in its prompt. */
   rules: z.array(z.string()).default([]),
   /**

@@ -66,6 +66,8 @@ function fixture(verification = `verification:\n  setup: [node setup.cjs]\n${smo
     reportContext: vi.fn<JobTools['reportContext']>(() => Promise.resolve()),
     storyBranches: () => Promise.resolve([]),
     createStoryBranch: () => Promise.reject(new Error('Unexpected branch')),
+    roleStatus: () => Promise.resolve([]),
+    startRole: () => Promise.reject(new Error('Unexpected spawn')),
   };
   const provider: ModelProvider = { structured, toolTurn: () => Promise.reject(new Error('Unexpected tool turn')) };
   return { handle: verifierRole(harness, provider, 'm', hub, directory), tools, structured };

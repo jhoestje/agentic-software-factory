@@ -27,9 +27,11 @@
   a `ModelProvider`. `src/developer.ts` is the developer's tool loop
   (read/write/run/question/finish) inside a Hub-made worktree;
   `src/chief-of-staff.ts` is the chief of staff's tool loop
-  (`list_story_branches`/`create_story_branch`, then the triage result);
+  (`list_story_branches`/`create_story_branch`, `role_status`/`start_role`,
+  then the triage result);
   `src/projects.ts` loads `config/projects/<owner>--<repo>.yaml`, which sets
-  the allowed commands, protected paths and the verify gate.
+  the allowed commands, protected paths, optional write `scope` and
+  `maxFileLines` god-file guard, and the verify gate.
 - `packages/providers`: the `ModelProvider` interface and its Ollama
   implementation. Providers turn messages into JSON that matches a schema.
 - `packages/hub/src/repos.ts` keeps a bare clone per allowed repository and
@@ -50,6 +52,13 @@
   `src/pull-requests.ts` opens a pull request once the story reaches
   ready-for-review (`PullRequestOpened`; idempotent, retried at Hub startup).
   Merging always stays with the human.
+- `packages/hub/src/spawn-agents.ts` (`AgentSpawner`) brings a role's agent
+  process up when the triage job asks through `POST /jobs/:id/start-role`.
+  It resolves the agent config by scanning `config/agents/*.json` for the
+  role, stays idempotent against online agents plus a per-role cooldown, and
+  delegates the actual spawn (its own console window on Windows) to
+  `server.ts`. Spawned agents inherit the Hub's environment; the model only
+  ever names a role.
 - `agents/<role>`: versioned harness folders (`harness.yaml`, `instructions.md`,
   `skills/`, `checks/`). Access declared in a harness is a promise, not an
   enforcement; the runtime and Hub enforce what a job can do.

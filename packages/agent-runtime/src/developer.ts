@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { ModelError, type ModelProvider, type ToolCall, type ToolDefinition, type ToolMessage, type ToolReply } from '@factory/model-provider';
 import type { Job, ModelContext, WorkspaceView } from '@factory/shared';
@@ -12,6 +12,9 @@ import { globToRegExp, loadProject, projectConfig } from './projects.js';
 const run = promisify(execFile);
 
 const OUTPUT_LIMIT = 8000;
+
+// Lines are never counted in lockfiles or binaries for the maxFileLines guard.
+const countSkipped = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$|\.(png|jpe?g|gif|ico|pdf|zip|gz|woff2?|ttf|exe|dll|so|dylib|map)$/i;
 
 const operations = {
   read: { description: 'Read a file in the worktree.', args: z.strictObject({ path: z.string().min(1) }) },
@@ -79,16 +82,19 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
 
     const workspace: WorkspaceView = await tools.workspace();
     const worktree = workspace.path;
-    const { rules, commands, protected: guarded, verify } = project;
+    const { rules, commands, protected: guarded, scope, maxFileLines, verify } = project;
     const allowed = new Set([...commands, verify].map((command) => command.trim().replace(/\s+/g, ' ')));
     const denied = guarded.map(globToRegExp);
+    const writable = scope.map(globToRegExp);
     const rulesText = rules.length
       ? `\nProject rules:\n${rules.map((rule) => `- ${rule}`).join('\n')}`
       : '';
     const user =
       `The job payload:\n${JSON.stringify(job.payload, null, 2)}\n\n` +
       `Worktree: ${worktree}\nAllowed commands: ${[...allowed].join('; ')}\n` +
-      `Protected paths: ${guarded.join(', ') || 'none'}\nVerify: ${verify}${rulesText}`;
+      `Protected paths: ${guarded.join(', ') || 'none'}\n` +
+      `Write scope: ${scope.join(', ') || 'anywhere'}\n` +
+      `Max file lines: ${String(maxFileLines ?? 'none')}\nVerify: ${verify}${rulesText}`;
 
     const messages: ToolMessage[] = [
       { role: 'system', content: system },
@@ -171,9 +177,12 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
         }
         case 'write': {
           const full = inside(action.path);
+          const rel = action.path.replaceAll(sep, '/');
           if (!full) result('That path leaves the worktree.');
-          else if (denied.some((pattern) => pattern.test(action.path.replaceAll(sep, '/'))))
+          else if (denied.some((pattern) => pattern.test(rel)))
             result(`${action.path} is protected and cannot be changed.`);
+          else if (writable.length > 0 && !writable.some((pattern) => pattern.test(rel)))
+            result(`${action.path} is outside this job's write scope: ${scope.join(', ')}.`);
           else {
             mkdirSync(dirname(full), { recursive: true });
             writeFileSync(full, action.content);
@@ -203,6 +212,26 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
           if (!status) {
             result('There is nothing to commit. Make your change, or finish explains nothing.');
             break;
+          }
+          if (maxFileLines !== undefined) {
+            const over: string[] = [];
+            for (const line of status.split('\n')) {
+              const file = line.slice(3).split(' -> ').at(-1) ?? '';
+              if (file === '' || line[1] === 'D' || countSkipped.test(file)) continue;
+              try {
+                const lines = readFileSync(join(worktree, file), 'utf8').split('\n').length;
+                if (lines > maxFileLines) over.push(`${file} (${String(lines)} lines)`);
+              } catch {
+                // Unreadable files cannot be counted; the verifier can still see them in the diff.
+              }
+            }
+            if (over.length > 0) {
+              result(
+                `Changed files over the ${String(maxFileLines)}-line limit: ${over.join(', ')}. ` +
+                  'Split them into smaller modules and finish again.',
+              );
+              break;
+            }
           }
           await git(worktree, env, [
             '-c', 'user.name=software-factory',
