@@ -109,11 +109,11 @@ export function loadProject(dir: string, repository: string): ProjectConfig {
 
 const escape = /[.+^${}()|[\]\\]/g;
 
-/** Matches a config glob: `*` within a path segment, `**` across segments. */
-export function globToRegExp(glob: string): RegExp {
+/** Matches a config glob: `*` within a path segment, `**` across segments. `flags` are the regular expression's, e.g. `i`. */
+export function globToRegExp(glob: string, flags?: string): RegExp {
   const source = glob
     .split('**')
     .map((part) => part.replace(escape, '\\$&').replace(/\*/g, '[^/]*'))
     .join('.*');
-  return new RegExp(`^${source}$`);
+  return new RegExp(`^${source}$`, flags);
 }

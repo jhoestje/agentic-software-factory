@@ -98,6 +98,50 @@ it('rejects a failing suite without starting the app or asking the model', async
   expect(() => readFileSync(join(directory, 'port'))).toThrow('ENOENT');
 });
 
+it('gives the developer the end of the output of a failing suite', async () => {
+  const { handle, tools } = fixture();
+  writeFileSync(join(directory, 'test.cjs'), `
+    console.log('start-of-output');
+    console.log('x'.repeat(50_000));
+    console.log('\\u001b[31mexpected 2 to be 3\\u001b[0m');
+    console.error('at sum.test.ts:7');
+    process.exitCode = 1;
+  `);
+  const result = await handle(job, new AbortController().signal, tools) as { outcome: string; findings: string[] };
+  expect(result.outcome).toBe('reject');
+  const [finding = ''] = result.findings;
+  expect(finding.split('\n')[0]).toBe('Independent tests (node test.cjs) exited 1.');
+  expect(finding).toContain('expected 2 to be 3');
+  expect(finding).toContain('at sum.test.ts:7');
+  expect(finding).not.toContain('\u001b');
+  expect(finding).not.toContain('start-of-output');
+  expect(finding.length).toBeLessThan(5_000);
+});
+
+it('gives the developer the output of an app that cannot start', async () => {
+  const { handle, tools } = fixture();
+  writeFileSync(join(directory, 'app.cjs'), "console.error('Cannot find module ./routes'); process.exitCode = 3;");
+  await expect(handle(job, new AbortController().signal, tools)).resolves.toMatchObject({
+    outcome: 'reject',
+    findings: [expect.stringMatching(/^Smoke check \(node app\.cjs\): exited during startup \(exited 3\)\.\n[^]*Cannot find module \.\/routes/)],
+  });
+});
+
+it('does not wait for a process a finished suite left behind', async () => {
+  const { handle, tools } = fixture();
+  writeFileSync(join(directory, 'test.cjs'), `
+    const child = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 15000)'], { stdio: 'inherit' });
+    child.unref();
+    console.log('left one behind');
+    process.exit(1);
+  `);
+  const started = Date.now();
+  await expect(handle(job, new AbortController().signal, tools)).resolves.toMatchObject({
+    outcome: 'reject', findings: [expect.stringContaining('left one behind')],
+  });
+  expect(Date.now() - started).toBeLessThan(10_000);
+}, 20_000);
+
 it('rejects when the app starts but the configured path never succeeds, and stops the app', async () => {
   const { handle, tools, structured } = fixture(`verification:\n  setup: [node setup.cjs]\n${smoke.replace('/health', '/missing')}`);
   await expect(handle(job, new AbortController().signal, tools)).resolves.toMatchObject({

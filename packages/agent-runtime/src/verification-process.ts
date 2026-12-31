@@ -1,12 +1,14 @@
 import { execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
-import { promisify } from 'node:util';
+import { promisify, stripVTControlCharacters } from 'node:util';
 import type { VerificationApp } from './projects.js';
 
 const windows = process.platform === 'win32';
 const exec = promisify(execFile);
 const commandTimeoutMs = 10 * 60_000;
+/** How much of a command's output a finding carries. Test runners put the failures and the summary at the end. */
+const outputLimit = 4_000;
 const toolchainEnv = [
   'PATH', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'TMPDIR', 'SYSTEMROOT',
   'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PATHEXT', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'JAVA_HOME',
@@ -28,19 +30,37 @@ function launch(command: string, cwd: string, extraEnv: NodeJS.ProcessEnv = {}) 
     cwd,
     env: { ...env, ...extraEnv },
     detached: !windows,
-    stdio: 'ignore',
+    stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
+  let output = '';
+  let cut = false;
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding('utf8').on('data', (chunk: string) => {
+      const all = output + chunk;
+      // Keeps more than the limit, because colour codes are removed only when the output is read.
+      cut ||= all.length > outputLimit * 4;
+      output = all.slice(-outputLimit * 4);
+    });
+  }
+  // The last output can arrive just after the exit. A process left behind may hold the pipe open, so do not wait long.
+  const drained = new Promise<void>((resolve) => child.once('close', () => { resolve(); }));
   const done = new Promise<string | undefined>((resolve) => {
     child.once('error', (error: NodeJS.ErrnoException) => {
       resolve(`could not start (${error.code ?? 'unknown error'})`);
     });
     child.once('exit', (code, signal) => {
-      resolve(code === 0 ? undefined : code === null ? `stopped by ${signal ?? 'a signal'}` : `exited ${String(code)}`);
+      const ended = code === 0 ? undefined : code === null ? `stopped by ${signal ?? 'a signal'}` : `exited ${String(code)}`;
+      void Promise.race([drained, delay(500, undefined, { ref: false })]).then(() => { resolve(ended); });
     });
   });
   return {
     done,
+    /** The end of what the process wrote so far. */
+    output(): string {
+      const text = stripVTControlCharacters(output).trim();
+      return cut || text.length > outputLimit ? `...(earlier output cut)...\n${text.slice(-outputLimit)}` : text;
+    },
     async stop() {
       if (child.pid === undefined) return;
       if (windows) {
@@ -61,26 +81,37 @@ function launch(command: string, cwd: string, extraEnv: NodeJS.ProcessEnv = {}) 
         }
       }
       await done;
+      child.stdout.destroy();
+      child.stderr.destroy();
     },
   };
 }
 
-export async function runCheck(command: string, cwd: string, signal: AbortSignal): Promise<string | undefined> {
+export interface CheckFailure {
+  /** What went wrong in a few words, e.g. `exited 1`. */
+  reason: string;
+  /** The end of the command's output; may be empty. */
+  output: string;
+}
+
+/** Runs one command to its end. Returns undefined when it succeeds. */
+export async function runCheck(command: string, cwd: string, signal: AbortSignal): Promise<CheckFailure | undefined> {
   signal.throwIfAborted();
   const proc = launch(command, cwd);
   const timer = new AbortController();
   try {
-    return await Promise.race([
+    const reason = await Promise.race([
       proc.done,
       delay(commandTimeoutMs, 'timed out', { signal: AbortSignal.any([timer.signal, signal]), ref: false }),
     ]);
+    return reason === undefined ? undefined : { reason, output: proc.output() };
   } finally {
     timer.abort();
     await proc.stop();
   }
 }
 
-type AppResult<T> = { ok: true; evidence: string; result: T } | { ok: false; evidence: string };
+type AppResult<T> = { ok: true; evidence: string; result: T } | { ok: false; evidence: string; output: string };
 
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -141,11 +172,12 @@ async function startApp(
   try {
     const outcome = await Promise.race([
       probe(origin, app.path, app.timeoutMs, stop).then((check): AppResult<Started> =>
-        check.ok ? { ok: true, evidence: check.evidence, result: { origin, proc } } : { ok: false, evidence: check.evidence },
+        check.ok ? { ok: true, evidence: check.evidence, result: { origin, proc } } : { ok: false, evidence: check.evidence, output: proc.output() },
       ),
       proc.done.then((failure): AppResult<Started> => ({
         ok: false,
         evidence: `exited during startup (${failure ?? 'clean exit'})`,
+        output: proc.output(),
       })),
     ]);
     if (!outcome.ok) await proc.stop();
@@ -174,7 +206,7 @@ export async function withApp<T>(
   try {
     for (const dep of app.also) {
       const up = await startApp(dep, cwd, stop);
-      if (!up.ok) return { ok: false, evidence: `Dependency app (${dep.start}): ${up.evidence}` };
+      if (!up.ok) return { ok: false, evidence: `Dependency app (${dep.start}): ${up.evidence}`, output: up.output };
       started.push({ start: dep.start, proc: up.result.proc });
       origins.push(up.result.origin);
     }
@@ -182,7 +214,7 @@ export async function withApp<T>(
       app, cwd, stop,
       Object.fromEntries(origins.map((origin, index) => [`ALSO_${String(index + 1)}_ORIGIN`, origin])),
     );
-    if (!main.ok) return { ok: false, evidence: main.evidence };
+    if (!main.ok) return { ok: false, evidence: main.evidence, output: main.output };
     started.push({ start: app.start, proc: main.result.proc });
     const running = run(main.result.origin, stop);
     const outcome = await Promise.race([
@@ -190,6 +222,7 @@ export async function withApp<T>(
       ...started.map(({ start, proc }) => proc.done.then((failure): AppResult<T> => ({
         ok: false,
         evidence: `App (${start}) ${failure ?? 'exited'} before verification completed`,
+        output: proc.output(),
       }))),
     ]);
     await running.catch(() => undefined);

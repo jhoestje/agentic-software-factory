@@ -13,12 +13,16 @@
   `src/story-log.ts` holds the SQL. `HubStore` owns every transaction and records
   all story events through `#record`. Never change the meaning of a released event
   or a stored story state field; add an optional field or a new event type.
+  Only the first line of a finding or review reason reaches the human's question
+  (it may be posted on a public issue); put command output below it.
 - Story intake: `src/github-intake.ts`, `src/monday-intake.ts` and
   `src/azuredevops-intake.ts` pull ready items from GitHub Projects, monday.com
   boards and Azure DevOps WIQL queries; `src/intake.ts` (`CompositeIntake`) runs
   whichever ones are configured together. `src/comments.ts` shares the
   `#sf-ask-<sequence>-<hub>` / `#sf-reply-<sequence>-<hub>` / `#sf-got-<sequence>-<hub>`
-  question/answer comment protocol across all three. Each provider can also move
+  question/answer comment protocol across all three; a channel marks each
+  comment `trusted` or not, and only trusted ones answer (on GitHub: owner,
+  member, collaborator). Each provider can also move
   a picked-up story's card to an in-progress column/state (`progress_column` /
   `progress_value` / `progress_state`; `Intake.markStarted`, fired on a triage
   claim) — those are a provider's only writes.
@@ -45,8 +49,9 @@
   implementation. Providers turn messages into JSON that matches a schema.
 - `packages/hub/src/repos.ts` keeps a bare clone per allowed repository and
   serves snapshots over `GET /repos/:owner/:name/context` and commit diffs
-  over `GET /repos/:owner/:name/commits/:sha`. For a development
-  job it also creates a detached worktree (`POST /jobs/:id/workspace`,
+  over `GET /repos/:owner/:name/commits/:sha` (everything the commit adds to
+  the default branch, so a fix is judged with the work before it). For each
+  attempt at a development job it also creates a new detached worktree (`POST /jobs/:id/workspace`,
   recorded as a `WorkspaceReady` event) and pins the job's commit under
   `refs/factory/` (`POST /jobs/:id/workspace/commit`) so the verifier can
   check it later. Worktrees are never deleted; a failed job's error names
@@ -55,7 +60,8 @@
   in a config, a remote URL, a log or an agent.
 - Story branches live under `sf/*` on the remote. The chief of staff names a
   story's branch through `POST /jobs/:id/story-branch` (triage only); the Hub
-  validates the name, pushes with the credentials it alone holds and records
+  validates the name, refuses one that another story has or that already holds
+  work, pushes with the credentials it alone holds and records
   `BranchCreated`. The development worktree checks out the branch tip, the
   pinned commit is pushed fast-forward-only (`BranchUpdated`), and
   `src/pull-requests.ts` opens a pull request once the story reaches
@@ -67,7 +73,8 @@
   It resolves the agent config by scanning `config/agents/*.json` for the
   role, stays idempotent against online agents plus a per-role cooldown, and
   delegates the actual spawn (its own console window on Windows) to
-  `server.ts`. Spawned agents inherit the Hub's environment; the model only
+  `server.ts`. Spawned agents inherit the Hub's environment without its tokens
+  (`src/hub-tokens.ts`; add any new Hub token there); the model only
   ever names a role.
 - `agents/<role>`: versioned harness folders (`harness.yaml`, `instructions.md`,
   `skills/`, `checks/`). Access declared in a harness is a promise, not an

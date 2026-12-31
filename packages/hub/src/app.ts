@@ -128,7 +128,8 @@ export function buildApp(
     const existing = store.storyState(job.storyId).branch;
     if (existing !== null && existing !== name)
       throw new StoreError(409, `The story already has branch ${existing}`);
-    const created = await repos.createBranch(repoOf(job), name);
+    store.requireFreeBranch(job.storyId, name);
+    const created = await repos.createBranch(repoOf(job), name, { owned: existing === name });
     store.recordBranchCreated(job.storyId, created, `agent:${String(job.claimedBy)}`);
     return created;
   });
@@ -164,7 +165,7 @@ export function buildApp(
       }
       branch = store.storyState(job.storyId).branch ?? undefined;
     }
-    const view = await repos.workspace(job.id, repository, branch);
+    const view = await repos.workspace(job.id, attempt, repository, branch);
     store.recordWorkspace(job.id, { sessionId, attempt }, view.path);
     return view;
   });

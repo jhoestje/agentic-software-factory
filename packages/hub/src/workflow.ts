@@ -42,6 +42,8 @@ export const storyState = z.strictObject({
   /** Send-backs since the start or the last answered limit question. */
   planReworks: z.number(),
   verifierRejections: z.number(),
+  /** Failed jobs in a row at this stage. States saved before this field existed have none. */
+  failures: z.number().default(0),
   /** The working criteria from triage. */
   criteria: z.array(z.string()),
   plan: z.string().nullable(),
@@ -70,6 +72,7 @@ export const initialState: StoryState = {
   answers: [],
   planReworks: 0,
   verifierRejections: 0,
+  failures: 0,
   criteria: [],
   plan: null,
   commit: null,
@@ -161,6 +164,7 @@ export function apply(state: StoryState, { type, sequence, payload }: StoryEvent
       return {
         ...state,
         openJob: null,
+        failures: outcome.state === 'failed' ? state.failures + 1 : 0,
         ...(outcome.state === 'done' && resultChanges(state, stage, outcome.result)),
       };
     }
@@ -174,6 +178,7 @@ export function apply(state: StoryState, { type, sequence, payload }: StoryEvent
         ...state,
         question: null,
         answers: [...state.answers, { question: question.text, answer: answered.answer }],
+        ...(question.reason === 'failure' && { failures: 0 }),
         ...(question.reason === 'limit' && (question.stage === 'planning' ? { planReworks: 0 } : { verifierRejections: 0 })),
       };
     }
@@ -226,7 +231,12 @@ export function next(state: StoryState, { type, payload }: StoryEvent): Workflow
     }
     case 'JobFinished': {
       const { stage, outcome } = eventPayloads.JobFinished.parse(payload);
-      if (outcome.state === 'failed') return { kind: 'ask', reason: 'failure', text: outcome.error, stage };
+      if (outcome.state === 'failed') {
+        const { failures } = state;
+        if (failures <= (limitsOf(state).job_retries ?? 0)) return { kind: 'queue', stage };
+        const text = failures === 1 ? outcome.error : `The ${stage} job failed ${String(failures)} times. Last error: ${outcome.error}`;
+        return { kind: 'ask', reason: 'failure', text, stage };
+      }
       const result = stageResults[stage].parse(outcome.result);
       return result.outcome === 'question'
         ? { kind: 'ask', reason: 'question', text: result.question, stage }
@@ -254,7 +264,9 @@ function askAtLimit(
   reasons: readonly string[] | null,
   stage: WorkStage,
 ): WorkflowAction {
-  const text = `${what} was sent back ${String(count)} times; the limit is ${String(limit)}. Last reasons: ${(reasons ?? []).join('; ')}`;
+  // The question may be posted on a public issue. Only the first line of a reason goes there; command output follows it.
+  const quoted = (reasons ?? []).map((reason) => reason.trimStart().split('\n', 1)[0]).join('; ');
+  const text = `${what} was sent back ${String(count)} times; the limit is ${String(limit)}. Last reasons: ${quoted}`;
   return { kind: 'ask', reason: 'limit', text, stage };
 }
 

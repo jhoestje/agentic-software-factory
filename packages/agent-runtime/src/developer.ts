@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { ModelError, type ModelProvider, type ToolCall, type ToolDefinition, type ToolMessage, type ToolReply } from '@factory/model-provider';
 import type { Job, ModelContext, WorkspaceView } from '@factory/shared';
@@ -12,6 +12,8 @@ import { globToRegExp, loadProject, projectConfig } from './projects.js';
 const run = promisify(execFile);
 
 const OUTPUT_LIMIT = 8000;
+/** Replies in a row that are no usable tool call before the job is given up. A new job starts with a clean conversation. */
+const UNREADABLE_LIMIT = 3;
 
 // Lines are never counted in lockfiles or binaries for the maxFileLines guard.
 const countSkipped = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$|\.(png|jpe?g|gif|ico|pdf|zip|gz|woff2?|ttf|exe|dll|so|dylib|map)$/i;
@@ -60,6 +62,16 @@ async function git(cwd: string, env: NodeJS.ProcessEnv, args: string[]): Promise
   return stdout.trim();
 }
 
+/** The path a name really leads to: links followed, and the letter case the disk uses. Parts that do not exist yet stay as given. */
+function realPath(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    const parent = dirname(path);
+    return parent === path ? path : join(realPath(parent), basename(path));
+  }
+}
+
 /** Cuts the output to the last OUTPUT_LIMIT characters. */
 const tail = (text: string): string =>
   text.length <= OUTPUT_LIMIT ? text : `...(earlier output cut)...\n${text.slice(-OUTPUT_LIMIT)}`;
@@ -84,8 +96,10 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
     const worktree = workspace.path;
     const { rules, commands, protected: guarded, scope, maxFileLines, verify } = project;
     const allowed = new Set([...commands, verify].map((command) => command.trim().replace(/\s+/g, ' ')));
-    const denied = guarded.map(globToRegExp);
-    const writable = scope.map(globToRegExp);
+    // Letter case is ignored: on Windows and macOS `agents.md` and `AGENTS.md` are the same file.
+    const denied = ['.git', '.git/**', ...guarded].map((glob) => globToRegExp(glob, 'i'));
+    const isProtected = (path: string) => denied.some((pattern) => pattern.test(path));
+    const writable = scope.map((glob) => globToRegExp(glob));
     const rulesText = rules.length
       ? `\nProject rules:\n${rules.map((rule) => `- ${rule}`).join('\n')}`
       : '';
@@ -115,9 +129,19 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
       await tools.reportContext({ model, messages: context(), reply: json.success ? json.data : 'Invalid model reply' });
     };
 
-    const inside = (path: string): string | undefined => {
-      const full = resolve(worktree, path);
-      return full === worktree || full.startsWith(worktree + sep) ? full : undefined;
+    const root = realPath(resolve(worktree));
+    /** Where a path the model named really is, or undefined outside the worktree. `rel` is what the path rules look at. */
+    const inside = (path: string): { full: string; rel: string } | undefined => {
+      const full = realPath(resolve(root, path));
+      const rel = relative(root, full);
+      return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? undefined : { full, rel: rel.replaceAll(sep, '/') };
+    };
+
+    let unreadable = 0;
+    const countUnreadable = (problem: string) => {
+      unreadable += 1;
+      if (unreadable >= UNREADABLE_LIMIT)
+        throw new Error(`The model gave ${String(unreadable)} unreadable replies in a row. Last problem: ${problem}`);
     };
 
     for (let turn = 0; turn < project.turns; turn++) {
@@ -129,6 +153,7 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
         signal.throwIfAborted();
         if (!(error instanceof ModelError)) throw error;
         await report(`error: ${error.message}`);
+        countUnreadable(error.message);
         say(`Your reply could not be read: ${error.message}\nCall exactly one tool or return one JSON action.`);
         continue;
       }
@@ -158,17 +183,19 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
 
       const call = toolCall.safeParse(value);
       if (!call.success) {
+        countUnreadable(`not a tool call: ${z.prettifyError(call.error)}`);
         result(`Not a tool call: ${z.prettifyError(call.error)}\nCall exactly one supported tool with valid arguments.`);
         continue;
       }
+      unreadable = 0;
       const action = call.data;
       switch (action.action) {
         case 'read': {
-          const full = inside(action.path);
-          if (!full) result('That path leaves the worktree.');
+          const file = inside(action.path);
+          if (!file) result('That path leaves the worktree.');
           else {
             try {
-              result(readFileSync(full, 'utf8'));
+              result(readFileSync(file.full, 'utf8'));
             } catch {
               result(`No such file: ${action.path}`);
             }
@@ -176,16 +203,15 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
           break;
         }
         case 'write': {
-          const full = inside(action.path);
-          const rel = action.path.replaceAll(sep, '/');
-          if (!full) result('That path leaves the worktree.');
-          else if (denied.some((pattern) => pattern.test(rel)))
+          const file = inside(action.path);
+          if (!file) result('That path leaves the worktree.');
+          else if (isProtected(file.rel))
             result(`${action.path} is protected and cannot be changed.`);
-          else if (writable.length > 0 && !writable.some((pattern) => pattern.test(rel)))
+          else if (writable.length > 0 && !writable.some((pattern) => pattern.test(file.rel)))
             result(`${action.path} is outside this job's write scope: ${scope.join(', ')}.`);
           else {
-            mkdirSync(dirname(full), { recursive: true });
-            writeFileSync(full, action.content);
+            mkdirSync(dirname(file.full), { recursive: true });
+            writeFileSync(file.full, action.content);
             result(`Wrote ${action.path}.`);
           }
           break;
@@ -208,6 +234,19 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
             break;
           }
           await git(worktree, env, ['add', '-A']);
+          // The write tool is not the only way to change a file: an allowed command, or verify itself, can too.
+          const changed = await git(worktree, env, ['diff', '--cached', '--name-only', '--no-renames', '-z', workspace.sha]);
+          const touched = changed.split('\0').filter((path) => path !== '' && isProtected(path));
+          if (touched.length > 0) {
+            await git(worktree, env, [
+              '--literal-pathspecs', 'restore', `--source=${workspace.sha}`, '--staged', '--worktree', '--', ...touched,
+            ]);
+            result(
+              `A command changed protected files: ${touched.join(', ')}. They have been put back. ` +
+                'Finish again so verify runs without those changes, or ask a question if the work needs them.',
+            );
+            break;
+          }
           const status = await git(worktree, env, ['status', '--porcelain']);
           if (!status) {
             result('There is nothing to commit. Make your change, or finish explains nothing.');

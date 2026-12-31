@@ -59,6 +59,16 @@ export class StoryLog {
     return this.#db.prepare('SELECT 1 FROM stories WHERE source_id = ?').get(id) !== undefined;
   }
 
+  /** Whether any other story in the repository has this branch. GitHub ignores case in repository names. */
+  branchTaken(storyId: string, repository: string | null, branch: string): boolean {
+    return this.#db
+      .prepare(
+        `SELECT 1 FROM story_runs WHERE story_id <> ? AND json_extract(state, '$.branch') = ?
+         AND lower(json_extract(state, '$.source.repository')) IS lower(?)`,
+      )
+      .get(storyId, branch, repository) !== undefined;
+  }
+
   run(id: number): StoryRun {
     return this.#toRun(this.#db.prepare<[number], RunRow>('SELECT * FROM story_runs WHERE id = ?').get(id));
   }

@@ -6,6 +6,8 @@ import { StoreError, type HubStore } from './store.js';
 export interface ChannelComment {
   body: string | null;
   url: string;
+  /** Whether the writer may answer for the human. A stranger's comment never moves a story. */
+  trusted: boolean;
 }
 
 /**
@@ -16,6 +18,8 @@ export interface ChannelComment {
 export interface CommentChannel {
   /** The `storySource.type` this channel serves. */
   readonly sourceType: StorySource['type'];
+  /** Addresses of answers refused so far, so each one is logged once. */
+  readonly refused: Set<string>;
   /** Posts a comment and returns its web url. */
   post(source: StorySource, body: string): Promise<string>;
   /** Lists every comment on the item. */
@@ -72,6 +76,12 @@ export async function syncQuestions(
         if (!body || !tag) continue;
         const answer = body.slice(tag.length).trim();
         if (!answer) continue;
+        if (!reply.trusted) {
+          if (!channel.refused.has(reply.url))
+            log(`Ignored an answer to story ${storyId} from someone without access to the repository: ${reply.url}`);
+          channel.refused.add(reply.url);
+          continue;
+        }
         try {
           store.answerStory(storyId, { sequence: question.sequence, answer });
           log(`Answered the question of story ${storyId} from ${reply.url}: ${answer.slice(0, 60)}`);

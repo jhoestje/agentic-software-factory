@@ -104,7 +104,7 @@ jobs, commit/diff link for verification. The data already exists: queue rows
 for status, `story_events` for the live tail, `ModelJobContext` per turn. An
 explainer view ("what happened on story X") can sit on the same events.
 
-Deferred 2026-12-27: automatic retry of a *failed* job result (a lost claim
+Built 2026-12-31 as outlined here (deferred 2026-12-27): automatic retry of a *failed* job result (a lost claim
 already retries via `crash_retries`; a reported failure asks the human at
 once). Design agreed in outline: a `failures` counter in the story state,
 incremented by `apply` on a failed `JobFinished` and reset on `done` or an

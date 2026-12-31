@@ -428,7 +428,13 @@ export class HubStore {
     return run.state;
   }
 
-  /** Records the remote branch a story got. Repeating it is safe; a different branch is refused. */
+  /** Throws when another story in the same repository already uses the branch. */
+  requireFreeBranch(storyId: string, branch: string): void {
+    if (this.#stories.branchTaken(storyId, this.storyState(storyId).source?.repository ?? null, branch))
+      throw new StoreError(409, `Branch ${branch} belongs to another story; choose another name`);
+  }
+
+  /** Records the remote branch a story got. Repeating it is safe; a different branch, or another story's, is refused. */
   recordBranchCreated(storyId: string, payload: EventPayload<'BranchCreated'>, actor: string): void {
     this.#transaction(() => {
       const run = this.#stories.latestRun(storyId);
@@ -436,6 +442,8 @@ export class HubStore {
       if (run.state.branch === payload.branch) return;
       if (run.state.branch !== null)
         throw new StoreError(409, `Story ${storyId} already has branch ${run.state.branch}`);
+      // Checked again here, inside the transaction: two stories may have asked for the name at the same moment.
+      this.requireFreeBranch(storyId, payload.branch);
       this.#record(run.id, 'BranchCreated', actor, payload);
     });
   }

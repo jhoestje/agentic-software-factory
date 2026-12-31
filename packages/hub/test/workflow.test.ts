@@ -2,13 +2,13 @@ import { apply, initialState, jobPayload, type Limits, next, resultProblem, type
 import type { Job, WorkStage } from '@factory/shared';
 import { describe, expect, it } from 'vitest';
 
-const limits: Limits = {
+const limits = {
   plan_reworks: 2,
   verifier_rejections: 2,
   crash_retries: 2,
   developer_attempts: 5,
   plan_reworks_with_two_architects: 1,
-};
+} satisfies Limits;
 const at = (stage: StoryState['stage'], changes: Partial<StoryState> = {}): StoryState => ({
   ...initialState,
   stage,
@@ -70,7 +70,45 @@ describe('a finished job', () => {
   });
 });
 
+describe('a failed job', () => {
+  const retrying = { ...limits, job_retries: 2 };
+  const fail = (state: StoryState) =>
+    step(state, 'JobFinished', { jobId: 1, stage: state.stage, attempt: 1, outcome: { state: 'failed', error: 'burnt' } });
+
+  it.each(workStages)('runs %s again until the retries are used up, then asks the human', (stage) => {
+    let state = at(stage, { limits: retrying });
+    for (const failures of [1, 2]) {
+      const { after, action } = fail(state);
+      expect(after).toMatchObject({ stage, failures, openJob: null });
+      expect(action).toEqual({ kind: 'queue', stage });
+      state = after;
+    }
+    expect(fail(state).action).toEqual({
+      kind: 'ask', reason: 'failure', text: `The ${stage} job failed 3 times. Last error: burnt`, stage,
+    });
+  });
+
+  it('starts counting again after a finished job', () => {
+    expect(finish(at('planning', { limits: retrying, failures: 2 }), good.planning).after.failures).toBe(0);
+  });
+
+  it.each([['failure', 0], ['question', 2]] as const)('has %s answers leave %i failures', (reason, failures) => {
+    const question = { sequence: 4, reason, text: 'What now?', stage: 'planning' as const };
+    const state = at('planning', { limits: retrying, question, failures: 2 });
+    expect(step(state, 'HumanAnswered', { sequence: 4, answer: 'Go on' }).after.failures).toBe(failures);
+  });
+});
+
 describe('limits', () => {
+  it('leaves command output out of the question to the human', () => {
+    const findings = ['Independent tests (pnpm verify) exited 1.\nOutput:\nFAIL C:\\Users\\someone\\app.test.ts', 'Second finding.'];
+    const { after, action } = finish(at('verification', { verifierRejections: 2 }), { ...reject, findings });
+    expect(after.findings).toEqual(findings); // the developer still gets all of it
+    expect(action).toMatchObject({
+      kind: 'ask', text: expect.stringMatching(/Last reasons: Independent tests \(pnpm verify\) exited 1\.; Second finding\.$/) as string,
+    });
+  });
+
   it.each([
     ['plan-review', rework, 'planning', 'planReworks', 'too vague'],
     ['verification', reject, 'development', 'verifierRejections', 'crashes'],

@@ -67,6 +67,7 @@ describe('the limits file', () => {
       plan_reworks: 2,
       verifier_rejections: 2,
       crash_retries: 2,
+      job_retries: 2,
       developer_attempts: 5,
       plan_reworks_with_two_architects: 1,
     });

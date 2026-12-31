@@ -74,7 +74,7 @@ describe('RepoStore', () => {
   });
 
   it('checks out a worktree at the current head and pins the commit a job makes there', async () => {
-    const view = await repos.workspace(7, 'chef/tasks');
+    const view = await repos.workspace(7, 1, 'chef/tasks');
     expect(view.sha).toBe(git(source, 'rev-parse', 'HEAD'));
     expect(git(view.path, 'rev-parse', 'HEAD')).toBe(view.sha);
     expect(git(view.path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('HEAD'); // detached
@@ -100,6 +100,28 @@ describe('RepoStore', () => {
     await expect(repos.change('chef/tasks', '0'.repeat(40))).rejects.toThrow('not a commit');
     await expect(repos.change('chef/tasks', 'abc')).rejects.toThrow('full commit sha');
     await expect(repos.change('chef/other', sha)).rejects.toThrow('not in the list');
+  });
+});
+
+describe('the change under review', () => {
+  const commit = (path: string) => {
+    writeFileSync(join(source, path), path);
+    git(source, 'add', '-A');
+    git(source, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-m', path);
+    return git(source, 'rev-parse', 'HEAD');
+  };
+
+  it('covers every commit of the story, and nothing main gained since', async () => {
+    git(source, 'checkout', '-b', 'sf/story');
+    commit('feature.txt');
+    const fix = commit('fix.txt');
+    git(source, 'checkout', 'main');
+    commit('unrelated.txt');
+    const { sha, subject, diff } = await repos.change('chef/tasks', fix);
+    expect({ sha, subject }).toEqual({ sha: fix, subject: 'fix.txt' });
+    expect(diff).toContain('feature.txt');
+    expect(diff).toContain('fix.txt');
+    expect(diff).not.toContain('unrelated.txt');
   });
 });
 

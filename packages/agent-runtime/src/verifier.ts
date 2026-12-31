@@ -14,6 +14,9 @@ const payloadShape = z.object({
   commit: gitCommitSha,
 });
 
+/** What the developer reads. The first line stands alone: the Hub quotes only that line to the human. */
+const finding = (summary: string, output: string): string => (output ? `${summary}\nEnd of the output:\n${output}` : summary);
+
 export function verifierRole(
   harness: Harness, provider: ModelProvider, model: string, hub: HubClient, projectsDir: string,
 ): RoleHandler {
@@ -33,16 +36,20 @@ export function verifierRole(
       throw new Error('The Hub did not check out the commit under verification');
     for (const command of verification.setup) {
       const failure = await runCheck(command, worktree.path, signal);
-      if (failure) return { outcome: 'question', question: `Verification setup (${command}) ${failure}. Can you fix the setup?` };
+      if (failure) return { outcome: 'question', question: `Verification setup (${command}) ${failure.reason}. Can you fix the setup?` };
     }
     const failure = await runCheck(verify, worktree.path, signal);
-    if (failure) return { outcome: 'reject', findings: [`Independent tests (${verify}) ${failure}.`], checks: [] };
+    if (failure) return { outcome: 'reject', findings: [finding(`Independent tests (${verify}) ${failure.reason}.`, failure.output)], checks: [] };
 
     const evidence = [`Tests passed: ${verify}.`];
     if (verification.smoke) {
       const smoke = await withApp(verification.smoke, worktree.path, signal, () => Promise.resolve());
       if (!smoke.ok)
-        return { outcome: 'reject', findings: [`Smoke check (${verification.smoke.start}): ${smoke.evidence}.`], checks: [] };
+        return {
+          outcome: 'reject',
+          findings: [finding(`Smoke check (${verification.smoke.start}): ${smoke.evidence}.`, smoke.output)],
+          checks: [],
+        };
       evidence.push(`Smoke check (${verification.smoke.start}): ${smoke.evidence}.`);
     } else evidence.push('No HTTP smoke check is configured.');
 
@@ -51,7 +58,7 @@ export function verifierRole(
       const generated = ui.generate ? await generateUIScenarios(provider, model, job, hub, signal, tools) : [];
       const check = await withApp(ui, worktree.path, signal, (origin, running) =>
         runUIScenarios({ ...ui, scenarios: [...ui.scenarios, ...generated] }, origin, running));
-      if (!check.ok) return { outcome: 'reject', findings: [`UI app startup: ${check.evidence}.`], checks: [] };
+      if (!check.ok) return { outcome: 'reject', findings: [finding(`UI app startup: ${check.evidence}.`, check.output)], checks: [] };
       const { state, evidence: browserEvidence } = check.result;
       if (state === 'unavailable') return { outcome: 'question', question: browserEvidence };
       if (state === 'failed') return { outcome: 'reject', findings: [browserEvidence], checks: [] };

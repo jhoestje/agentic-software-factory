@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AgentSpawner, buildApp, HubStore, type Limits } from '@factory/hub';
+import { agentProcess, AgentSpawner, buildApp, HubStore, type Limits } from '@factory/hub';
 import type { Job } from '@factory/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -73,6 +73,20 @@ describe('AgentSpawner', () => {
     expect(() => agentSpawner.start('verifier')).toThrow('No agent config');
     const broken = new AgentSpawner({ store, agentsDir: join(directory, 'missing'), spawn: () => {} });
     expect(() => broken.start('developer')).toThrow('cannot be read');
+  });
+});
+
+describe('agentProcess', () => {
+  it.each(['win32', 'linux'] as const)('starts the agent on %s without the tokens only the Hub may hold', (platform) => {
+    const { command, args, options } = agentProcess('dev-1', 'dev.json', 'main.js', platform, {
+      PATH: '/bin', JAVA_HOME: '/java', OPENAI_API_KEY: 'model-key',
+      HUB_GITHUB_TOKEN: 'github-secret', Hub_Monday_Token: 'monday-secret', HUB_ADO_TOKEN: 'ado-secret',
+    });
+    expect(command).toBe(platform === 'win32' ? 'cmd' : 'node');
+    expect(args.slice(-2)).toEqual(['main.js', 'dev.json']);
+    expect(options).toEqual({
+      detached: true, stdio: 'ignore', env: { PATH: '/bin', JAVA_HOME: '/java', OPENAI_API_KEY: 'model-key' },
+    });
   });
 });
 

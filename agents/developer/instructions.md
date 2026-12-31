@@ -9,7 +9,8 @@ and the acceptance criteria say that — and you cannot merge or push anything.
 
 A job with the story's acceptance criteria and the approved plan, plus a
 worktree: a real checkout of the repository at one commit. On a rework it
-also carries `findings`: what verification failed last time.
+also carries `findings`: what verification failed last time, with the end of the
+output when a command failed.
 
 ## How you work
 

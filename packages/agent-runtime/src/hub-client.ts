@@ -25,6 +25,14 @@ import {
   workspaceView,
 } from '@factory/shared';
 
+/** For requests the Hub answers from its database. Short, so an agent notices soon when the Hub is gone. */
+const quickMs = 5_000;
+/**
+ * For requests that make the Hub run git or call GitHub. The Hub allows two minutes for one git
+ * command and may need several. Giving up earlier fails a job whose work the Hub may still save.
+ */
+const gitMs = 5 * 60_000;
+
 /** The Hub answered and refused the request. */
 export class HubRefusedError extends Error {
   constructor(
@@ -54,33 +62,33 @@ export class HubClient {
   }
 
   async report(sessionId: string, { jobId, attempt }: ClaimRef, outcome: JobOutcome): Promise<void> {
-    await this.#post(`/jobs/${String(jobId)}/report`, { sessionId, attempt, outcome });
+    await this.#post(`/jobs/${String(jobId)}/report`, { sessionId, attempt, outcome }, gitMs);
   }
 
   async repoContext(ownerName: string): Promise<RepoContext> {
-    return repoContext.parse(await this.#get(`/repos/${ownerName}/context`, 130_000));
+    return repoContext.parse(await this.#get(`/repos/${ownerName}/context`, gitMs));
   }
 
   async commitChange(ownerName: string, sha: string): Promise<CommitChange> {
-    return commitChange.parse(await this.#get(`/repos/${ownerName}/commits/${sha}`));
+    return commitChange.parse(await this.#get(`/repos/${ownerName}/commits/${sha}`, gitMs));
   }
 
   async createWorkspace(sessionId: string, { jobId, attempt }: ClaimRef): Promise<WorkspaceView> {
-    return workspaceView.parse(await this.#post(`/jobs/${String(jobId)}/workspace`, { sessionId, attempt }));
+    return workspaceView.parse(await this.#post(`/jobs/${String(jobId)}/workspace`, { sessionId, attempt }, gitMs));
   }
 
   async pinCommit(sessionId: string, { jobId, attempt }: ClaimRef, sha: string): Promise<void> {
-    await this.#post(`/jobs/${String(jobId)}/workspace/commit`, { sessionId, attempt, sha });
+    await this.#post(`/jobs/${String(jobId)}/workspace/commit`, { sessionId, attempt, sha }, gitMs);
   }
 
   /** The factory's remote branches on a repository; read-only. */
   async factoryBranches(ownerName: string): Promise<FactoryBranchesView> {
-    return factoryBranchesView.parse(await this.#get(`/repos/${ownerName}/factory-branches`));
+    return factoryBranchesView.parse(await this.#get(`/repos/${ownerName}/factory-branches`, gitMs));
   }
 
   /** The scoped branch tool: the chief of staff names a branch, the Hub validates and pushes it. */
   async createStoryBranch(sessionId: string, { jobId, attempt }: ClaimRef, name: string): Promise<StoryBranchView> {
-    return storyBranchView.parse(await this.#post(`/jobs/${String(jobId)}/story-branch`, { sessionId, attempt, name }));
+    return storyBranchView.parse(await this.#post(`/jobs/${String(jobId)}/story-branch`, { sessionId, attempt, name }, gitMs));
   }
 
   /** The factory's agents and whether each is online; read-only. */
@@ -101,19 +109,19 @@ export class HubClient {
     await this.#post(`/agents/${agentId}/deregister`, { sessionId });
   }
 
-  async #post(path: string, body: unknown): Promise<unknown> {
+  async #post(path: string, body: unknown, timeoutMs = quickMs): Promise<unknown> {
     return this.#fetch(path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
-    });
+    }, timeoutMs);
   }
 
-  async #get(path: string, timeoutMs = 5_000): Promise<unknown> {
+  async #get(path: string, timeoutMs = quickMs): Promise<unknown> {
     return this.#fetch(path, {}, timeoutMs);
   }
 
-  async #fetch(path: string, init: RequestInit, timeoutMs = 5_000): Promise<unknown> {
+  async #fetch(path: string, init: RequestInit, timeoutMs: number): Promise<unknown> {
     let status: number;
     let text: string;
     try {

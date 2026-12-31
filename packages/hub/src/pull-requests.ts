@@ -78,7 +78,7 @@ export async function ensurePullRequest(
     let branch = state.branch;
     if (branch === null) {
       if (state.commit === null) return;
-      const created = await repos.createBranch(repository, fallbackBranch(storyId, state.title), state.commit);
+      const created = await repos.createBranch(repository, fallbackBranch(storyId, state.title), { atSha: state.commit });
       store.recordBranchCreated(storyId, created, 'hub');
       branch = created.branch;
       log(`Gave story ${storyId} its missing branch ${branch} at the verified commit ${state.commit}`);

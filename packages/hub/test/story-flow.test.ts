@@ -165,6 +165,27 @@ describe('history of a job', () => {
     expect(store.getStory(storyId).question?.text).toContain('/w/job-1');
   });
 
+  it('runs a failed job again as a new job, as often as the limits of its run allow', () => {
+    const { id: retried } = store.submitStory({ title: 'Retry me', description: 'D' }, { ...limits, job_retries: 1 });
+    const sessionId = register();
+    const fail = (job: Job) =>
+      store.report(job.id, { sessionId, attempt: job.attempt, outcome: { state: 'failed', error: 'model hiccup' } });
+    fail(claim(sessionId)); // the fixture story started without job_retries: it asks at once
+    expect(store.getStory(storyId).story.needsHuman).toBe(true);
+
+    const first = claim(sessionId);
+    fail(first);
+    expect(store.getStory(retried).story).toMatchObject({ stage: 'triage', needsHuman: false });
+    const second = claim(sessionId);
+    expect(second).toMatchObject({ storyId: retried, type: 'triage', attempt: 1, payload: first.payload });
+    expect(second.id).not.toBe(first.id);
+    fail(second);
+    expect(store.getStory(retried).question).toMatchObject({
+      reason: 'failure', text: 'The triage job failed 2 times. Last error: model hiccup',
+    });
+    expect(store.claim('chief-1', sessionId)).toBeNull();
+  });
+
   it('leaves jobs outside a story alone', () => {
     const { id } = store.enqueue({ role: 'echo', type: 'ping', payload: 1 });
     const before = history();

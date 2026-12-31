@@ -10,7 +10,7 @@ import { LimitsWatcher } from './limits.js';
 import { MondayIntake, MondayIntakeWatcher } from './monday-intake.js';
 import { GitHubPullRequests, ensurePullRequest } from './pull-requests.js';
 import { RepoStore } from './repos.js';
-import { AgentSpawner } from './spawn-agents.js';
+import { agentProcess, AgentSpawner } from './spawn-agents.js';
 import { HubStore } from './store.js';
 
 // The Hub refuses to start when the limits file is missing or unusable, or when a present intake file is unusable.
@@ -71,22 +71,15 @@ const pullRequests = process.env.HUB_GITHUB_TOKEN
   ? new GitHubPullRequests(process.env.HUB_GITHUB_TOKEN)
   : undefined;
 // The chief of staff can bring a role's agent up through POST /jobs/:id/start-role.
-// The spawned agent inherits this process's environment (JAVA_HOME, PATH, tokens
-// for its model provider) — set them in the Hub's shell. Each agent gets its own
-// console window; on a headless host it just runs detached.
+// The spawned agent inherits this process's environment (JAVA_HOME, PATH, keys for
+// its model provider) — set them in the Hub's shell. The Hub's own tokens are left out.
 const agentMain = resolve('packages/agent-runtime/dist/main.js');
 const spawner = new AgentSpawner({
   store,
   agentsDir: resolve(process.env.HUB_AGENTS_DIR ?? 'config/agents'),
   spawn: (agentId, configPath) => {
-    const child =
-      process.platform === 'win32'
-        ? spawn('cmd', ['/c', 'start', `"agent:${agentId}"`, 'cmd', '/k', 'node', agentMain, configPath], {
-            detached: true,
-            stdio: 'ignore',
-          })
-        : spawn('node', [agentMain, configPath], { detached: true, stdio: 'ignore' });
-    child.unref();
+    const { command, args, options } = agentProcess(agentId, configPath, agentMain, process.platform, process.env);
+    spawn(command, args, options).unref();
   },
 });
 const app = buildApp(store, {

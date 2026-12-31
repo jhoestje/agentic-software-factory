@@ -52,7 +52,7 @@ let board: { id: string; field: { id: string; options: { id: string; name: strin
 let pages: object[][];
 let reply: { status: number; body: object } | undefined;
 let requests: (GraphRequest & { authorization: string | undefined })[];
-let comments: { body: string; html_url: string }[];
+let comments: { body: string; html_url: string; author_association?: string }[];
 let posted: { body: string }[];
 let github: Server;
 let directory: string;
@@ -292,6 +292,7 @@ describe('questions on the issue', () => {
     comments.push({
       body: `#sf-reply-${String(sequence)}-test-hub it is\nsrc/pages/index.tsx`,
       html_url: 'https://github.com/chef/tasks/issues/7#issuecomment-9',
+      author_association: 'OWNER',
     });
     await intake.pull();
     expect(store.getStory(storyId).events).toContainEqual(
@@ -299,6 +300,39 @@ describe('questions on the issue', () => {
     );
     expect(posted.at(-1)?.body).toContain(`#sf-got-${String(sequence)}-test-hub`);
     expect(store.listJobs('pending')).toMatchObject([{ type: 'triage' }]);
+  });
+
+  it('takes an answer only from people the repository trusts', async () => {
+    pages = [[item(issue(7))]];
+    const intake = createIntake();
+    const { imported } = await intake.pull();
+    const storyId = imported[0] ?? '';
+    const sessionId = store.register({ id: 'chief', role: 'chief-of-staff', configHash: 'abc' });
+    store.report(store.claim('chief', sessionId)?.id ?? 0, {
+      sessionId,
+      attempt: 1,
+      outcome: { state: 'done', result: { outcome: 'question', question: 'q?' } },
+    });
+    const sequence = store.getStory(storyId).events.find(({ type }) => type === 'HumanAsked')?.sequence ?? 0;
+    const tagged = (answer: string) => `#sf-reply-${String(sequence)}-test-hub ${answer}`;
+    pages = [[]];
+    comments = [
+      { body: tagged('from a stranger'), html_url: 'stranger', author_association: 'NONE' },
+      { body: tagged('from a past contributor'), html_url: 'contributor', author_association: 'CONTRIBUTOR' },
+      { body: tagged('from nobody known'), html_url: 'unknown' },
+    ];
+    await intake.pull();
+    await intake.pull();
+    expect(store.getStory(storyId).story.needsHuman).toBe(true);
+    for (const url of ['stranger', 'contributor', 'unknown'])
+      expect(logged.filter((line) => line.includes(url))).toHaveLength(1); // said once, not on every pull
+    expect(logged.join()).not.toContain('from a stranger');
+
+    comments.push({ body: tagged('from a collaborator'), html_url: 'trusted', author_association: 'COLLABORATOR' });
+    await intake.pull();
+    expect(store.getStory(storyId).events).toContainEqual(
+      expect.objectContaining({ type: 'HumanAnswered', payload: { sequence, answer: 'from a collaborator' } }),
+    );
   });
 
   it('ignores comments without the tag or with an empty answer', async () => {
@@ -325,7 +359,7 @@ describe('questions on the issue', () => {
     expect(store.getStory(storyId).story.needsHuman).toBe(true);
 
     // Questions posted before the tag rename ask for `#sf-a<seq>-<hub>` — still honored.
-    comments.push({ body: `#sf-a${String(sequence)}-test-hub legacy tag`, html_url: 'u5' });
+    comments.push({ body: `#sf-a${String(sequence)}-test-hub legacy tag`, html_url: 'u5', author_association: 'MEMBER' });
     await intake.pull();
     expect(store.getStory(storyId).events).toContainEqual(
       expect.objectContaining({ type: 'HumanAnswered', payload: { sequence, answer: 'legacy tag' } }),

@@ -14,6 +14,11 @@ export const limitsSchema = z.strictObject({
   verifier_rejections: z.number().int().min(0),
   /** Claims a job may lose before it is dead: crash_retries + 1 claims in all. */
   crash_retries: z.number().int().min(0),
+  /**
+   * Times a job that reports a failure is run again before the human is asked. Optional: runs that
+   * started before this limit existed, and files without it, ask at the first failure.
+   */
+  job_retries: z.number().int().min(0).optional(),
   /** Developer attempts inside one development job; the runtime enforces it later. */
   developer_attempts: z.number().int().min(1),
   /** Plan reworks allowed when two architects review; unused until then. */

@@ -1,7 +1,9 @@
+import type { SpawnOptions } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type StartRoleView } from '@factory/shared';
 import { z } from 'zod';
+import { withoutHubTokens } from './hub-tokens.js';
 import { StoreError } from './store.js';
 import type { HubStore } from './store.js';
 
@@ -9,6 +11,20 @@ const agentConfig = z.object({ id: z.string().min(1), role: z.string().min(1) })
 type AgentConfig = z.infer<typeof agentConfig> & { path: string };
 
 const DEFAULT_COOLDOWN_MS = 15_000;
+
+/**
+ * How to start an agent: in its own console window on Windows, detached
+ * elsewhere. It gets the Hub's environment (PATH, JAVA_HOME, model provider
+ * keys) except the Hub's own tokens.
+ */
+export function agentProcess(
+  agentId: string, configPath: string, agentMain: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv,
+): { command: string; args: string[]; options: SpawnOptions } {
+  const options: SpawnOptions = { detached: true, stdio: 'ignore', env: withoutHubTokens(env) };
+  return platform === 'win32'
+    ? { command: 'cmd', args: ['/c', 'start', `"agent:${agentId}"`, 'cmd', '/k', 'node', agentMain, configPath], options }
+    : { command: 'node', args: [agentMain, configPath], options };
+}
 
 /**
  * Brings a role's agent process up on the Hub host. The chief of staff names a

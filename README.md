@@ -62,7 +62,7 @@ web UI --> Hub (API + SQLite queue) <-- agents ask for jobs and report results
 
 An agent that is silent for 30 seconds is offline and loses its job, which goes
 back to the queue. A job lost three times becomes `dead`. A job the agent
-reports as `failed` is not retried.
+reports as `failed` is not retried, unless it belongs to a story (see below).
 
 ### Stories
 
@@ -74,9 +74,11 @@ what follows and queues the next one:
 - A plan review can send the story back to planning, and verification can send it
   back to development. After the number of send-backs in
   [`limits.yaml`](config/policies/limits.yaml), the Hub asks the human instead.
-- The Hub also asks the human when an agent has a question, reports a failure,
-  returns a result that breaks the rules, or is lost too often. The answer runs
-  the same stage again.
+- When an agent reports a failure or returns a result that breaks the rules, the
+  Hub runs the stage again as a new job, up to `job_retries` times in a row. After
+  that it asks the human.
+- The Hub also asks the human when an agent has a question or is lost too often.
+  The answer runs the same stage again.
 - A story uses the limits that were in force when it was submitted.
 - Every step is saved as an event that cannot be changed or deleted.
 
@@ -118,7 +120,9 @@ comment starting `#sf-reply-<sequence>-<hub>` feeds the answer back into the pip
 on the next pull. `<hub>` is `hub_id` in the intake file, or the machine's
 hostname — it names which hub asked, and keeps answers from reaching the wrong one
 when several hubs watch the same repository. Comments without the tag are ignored, so normal discussion is
-never read as an answer. When an answer is picked up, the Hub confirms it on the
+never read as an answer. Only the repository's owner, organization members and
+collaborators can answer; a tagged reply from anyone else is ignored and noted in
+the Hub's log. When an answer is picked up, the Hub confirms it on the
 issue with a `#sf-got-<sequence>-<hub>` comment. The posted question link is kept in
 the story's history (`QuestionPosted`).
 
@@ -138,6 +142,9 @@ comment protocol with monday.com and Azure DevOps — alone or alongside GitHub:
   to pull ready work items; posts questions and reads answers as work item
   comments. With `progress_state` set, a picked-up story's work item moves to
   that state.
+
+On both, anyone who can comment on the item can answer, so give access to the
+board or project only to people you trust with that.
 
 Both accept an optional `repository: owner/name` so roles still get a code snapshot
 and worktree when `HUB_GITHUB_TOKEN` is set.
@@ -228,7 +235,8 @@ Its behavior lives in [`agents/chief-of-staff/`](agents/chief-of-staff):
 `harness.yaml` names the instructions, skills and checks that are joined into
 the model's system prompt. Before its final answer it may use four scoped
 tools — `list_story_branches` and `create_story_branch` to give the story its
-remote `sf/*` branch (or adopt an existing one), and `role_status` /
+remote `sf/*` branch (or adopt one that holds no work yet; a branch belongs to
+one story only), and `role_status` /
 `start_role` to bring a missing pipeline role's agent up in its own console
 window on the Hub host. The Hub is the gateway: it validates names, pushes
 branches, resolves agent configs and owns every credential and process; the
@@ -237,7 +245,8 @@ no branch gets a `sf/<story>-<slug>` fallback at development time. A malformed
 triage result is sent back for correction; a model that still cannot answer
 after eight turns fails the job and the Hub asks the human. Everything sent
 to the model and its reply is recorded in the story's events as
-`ModelJobContext`. Spawned agents inherit the Hub's environment — set
+`ModelJobContext`. Spawned agents inherit the Hub's environment, except
+`HUB_GITHUB_TOKEN`, `HUB_MONDAY_TOKEN` and `HUB_ADO_TOKEN` — set
 `JAVA_HOME`, `PATH` and any model-provider keys in the Hub's shell, and keep
 in mind a spawned agent keeps running after the Hub exits (it polls and
 reconnects).
@@ -315,7 +324,8 @@ the app starts. They are validated against the same step schema — data, not
 code — and run after the configured scenarios as `Generated UI check`
 evidence. A malformed generation retries once, then fails the job.
 
-Failed tests, smoke checks or browser scenarios send findings back to
+Failed tests, smoke checks or browser scenarios send findings (with the end of
+the output when a command or app failed) back to
 development. After the configured checks pass, the verifier judges each
 criterion using the diff and the evidence. If a required UI behavior was not
 tested, the verifier asks for the missing check rather than treating an HTTP
@@ -339,19 +349,21 @@ in a local test environment.
 ### The developer
 
 The developer takes an approved plan and works inside a **worktree the Hub
-creates** for the job — a detached checkout of the story's repository. It
+creates** for the job — a detached checkout of the story's repository, new for
+every attempt. It
 moves one tool call at a time: `read`, `write`, `run`, `question` and
 `finish`. The runtime uses the provider's native tool calls, with a JSON
 action in the assistant's text as a fallback. What it may do comes from
 `config/projects/<owner>--<repo>.yaml`:
-an allow-list of commands, a list of protected paths, an optional write
+an allow-list of commands, a list of protected paths (a change to one is
+refused, and undone at `finish` when a command made it), an optional write
 `scope` (globs the developer may write; writes outside it are refused),
 an optional `maxFileLines` god-file guard (a changed file over the cap
 refuses `finish` until it is split), a `verify` command
 that must pass before `finish` commits the work, and `turns` — how many tool
 calls a job may make before it is given up as stuck (default 60; the loop
 ends early on `finish` or `question`, so it is a thrash guard, not a
-budget). The worktree sits on the story's `sf/*` branch tip, the commit is
+budget). Three unreadable model replies in a row also end the job. The worktree sits on the story's `sf/*` branch tip, the commit is
 pinned under `refs/factory/` so the verifier can check it later, and the
 Hub pushes it to the story's branch (fast-forward only). When the verifier
 passes and the story reaches ready-for-review, the Hub opens a pull request
@@ -399,7 +411,7 @@ it must stop when its abort signal fires.
 | POST | `/jobs/:id/workspace` | Create a development worktree on the story's branch (or check out a story verification job's developer commit in a separate worktree) |
 | POST | `/jobs/:id/workspace/commit` | Pin the commit a development job produced and push it to the story's branch |
 | GET | `/repos/:owner/:name/context` | Read-only snapshot of an allowed repository: file list and contents |
-| GET | `/repos/:owner/:name/commits/:sha` | The diff one commit makes |
+| GET | `/repos/:owner/:name/commits/:sha` | Everything a commit adds to the default branch, as one diff |
 | GET | `/repos/:owner/:name/factory-branches` | The repository's `sf/*` story branches |
 | POST | `/jobs/:id/report` | Record `done` or `failed` |
 | GET | `/stories` | Stories, their stage and whether they need the human |

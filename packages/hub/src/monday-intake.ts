@@ -105,6 +105,7 @@ export class MondayIntake {
     this.#log = options.log ?? console.log;
     this.#comments = {
       sourceType: 'monday-item',
+      refused: new Set(),
       post: async (source, body) => {
         const item = mondaySource(source);
         const { errors } = await this.#request(
@@ -127,6 +128,8 @@ export class MondayIntake {
           // body is HTML — text_body is preferred, tags are stripped otherwise
           body: text_body ?? body?.replaceAll(/<[^>]+>/g, '') ?? null,
           url: `${item.url}#update-${id}`,
+          // Only people the board's owners let in can write an update.
+          trusted: true,
         }));
       },
     };

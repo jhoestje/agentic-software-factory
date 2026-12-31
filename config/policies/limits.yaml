@@ -12,6 +12,10 @@ verifier_rejections: 2
 # Claims a job may lose before it is dead. Equals crash_retries + 1 claims in all.
 crash_retries: 2
 
+# Times a job that reports a failure (a model error, too many moves, a refused
+# result) is run again before the human is asked. 0 or no value asks at once.
+job_retries: 2
+
 # Developer attempts inside one development job. The runtime enforces it later.
 developer_attempts: 5
 

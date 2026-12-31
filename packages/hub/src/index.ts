@@ -7,6 +7,6 @@ export { MondayIntake, type MondayIntakeConfig, MondayIntakeWatcher, mondayIntak
 export { LimitsWatcher, loadLimits, type Limits, type LimitsSource, limitsSchema } from './limits.js';
 export { ensurePullRequest, GitHubPullRequests, type PullRequestOpener } from './pull-requests.js';
 export { fallbackBranch, type RepoOptions, RepoStore } from './repos.js';
-export { AgentSpawner } from './spawn-agents.js';
+export { agentProcess, AgentSpawner } from './spawn-agents.js';
 export { HubStore, StoreError, type StoreOptions, migrations } from './store.js';
 export { apply, initialState, jobPayload, next, resultProblem, type StoryState } from './workflow.js';

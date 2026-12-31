@@ -138,7 +138,12 @@ export interface IntakeOptions {
 interface Comment {
   body: string | null;
   html_url: string;
+  /** What the writer is to the repository, as GitHub reports it. */
+  author_association?: string;
 }
+
+/** Anyone can comment on a public repository; only these people may answer for the human. */
+const trustedAuthors = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
 /**
  * Pulls ready issues from a GitHub project and submits each one once as a story.
@@ -159,6 +164,7 @@ export class GitHubIntake {
     this.#log = options.log ?? console.log;
     this.#comments = {
       sourceType: 'github-issue',
+      refused: new Set(),
       post: async (source, body) => {
         const issue = githubSource(source);
         const { html_url } = await this.#rest<Comment>('POST', `/repos/${issue.repository}/issues/${String(issue.number)}/comments`, { body });
@@ -170,7 +176,11 @@ export class GitHubIntake {
           'GET',
           `/repos/${issue.repository}/issues/${String(issue.number)}/comments?per_page=100`,
         );
-        return comments.map(({ body, html_url: url }) => ({ body, url }));
+        return comments.map(({ body, html_url: url, author_association: author }) => ({
+          body,
+          url,
+          trusted: author !== undefined && trustedAuthors.has(author),
+        }));
       },
     };
   }

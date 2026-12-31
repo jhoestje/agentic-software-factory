@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,7 +83,7 @@ const tools = (): JobTools & { contexts: ModelContext[]; pinned: string[] } => {
       contexts.push(context);
       return Promise.resolve();
     },
-    workspace: () => Promise.resolve({ path: worktree, repository: 'chef/tasks', sha: 'base' }),
+    workspace: () => Promise.resolve({ path: worktree, repository: 'chef/tasks', sha: git('rev-parse', 'HEAD') }),
     pinCommit: (sha) => {
       pinned.push(sha);
       return Promise.resolve();
@@ -171,6 +171,73 @@ it('refuses protected paths, escapes and unlisted commands', async () => {
   expect(feedback).toContain('Not allowed');
 });
 
+it.each([
+  ['a leading ./', () => './package.json'],
+  ['a detour through ..', () => 'src/../package.json'],
+  ['an absolute path', () => join(worktree, 'package.json')],
+  ['other letter case', () => 'Package.JSON'],
+  ['a linked folder', () => 'open/rules.txt'],
+])('keeps a protected file protected when it is named with %s', async (_, path) => {
+  mkdirSync(join(worktree, 'protected'));
+  symlinkSync(join(worktree, 'protected'), join(worktree, 'open'), 'junction');
+  const provider = fake({ action: 'write', path: path(), content: 'changed' }, { action: 'question', question: 'q' });
+  await run(provider, tools());
+  expect(provider.calls[1]?.at(-1)?.content).toContain('is protected');
+  expect(existsSync(join(worktree, 'package.json'))).toBe(false);
+  expect(existsSync(join(worktree, 'protected', 'rules.txt'))).toBe(false);
+});
+
+it('does not follow a link out of the worktree', async () => {
+  const outside = mkdtempSync(join(tmpdir(), 'outside-'));
+  writeFileSync(join(outside, 'secret.txt'), 'outside text');
+  symlinkSync(outside, join(worktree, 'link'), 'junction');
+  const provider = fake(
+    { action: 'read', path: 'link/secret.txt' },
+    { action: 'write', path: 'link/new.txt', content: 'x' },
+    { action: 'question', question: 'q' },
+  );
+  await run(provider, tools());
+  expect(provider.calls[1]?.at(-1)?.content).toContain('leaves the worktree');
+  expect(provider.calls[2]?.at(-1)?.content).toContain('leaves the worktree');
+  expect(existsSync(join(outside, 'new.txt'))).toBe(false);
+  rmSync(outside, { recursive: true });
+});
+
+it.each(['.git/hooks/pre-commit', './.git/config', '.GIT/config'])('refuses to write %s', async (path) => {
+  const before = readFileSync(join(worktree, '.git', 'config'), 'utf8');
+  const provider = fake({ action: 'write', path, content: 'x' }, { action: 'question', question: 'q' });
+  await run(provider, tools());
+  expect(provider.calls[1]?.at(-1)?.content).toContain('is protected');
+  expect(readFileSync(join(worktree, '.git', 'config'), 'utf8')).toBe(before);
+  expect(existsSync(join(worktree, '.git', 'hooks', 'pre-commit'))).toBe(false);
+});
+
+it('puts protected files back when a command changed them, and commits only the rest', async () => {
+  writeFileSync(join(worktree, 'package.json'), '{"original":true}');
+  writeFileSync(
+    join(worktree, 'change.cjs'),
+    "const fs = require('fs'); fs.writeFileSync('package.json', '{}'); fs.mkdirSync('protected'); fs.writeFileSync('protected/new.txt', 'x');",
+  );
+  git('add', '-A');
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-m', 'files');
+  const provider = fake(
+    { action: 'write', path: 'src/feature.ts', content: 'export const f = 1;\n' },
+    { action: 'run', command: 'node change.cjs' },
+    { action: 'finish', summary: 'first try' },
+    { action: 'finish', summary: 'second try' },
+  );
+  const reporter = tools();
+  const result = await run(provider, reporter, 60, { commands: ['node change.cjs'] });
+  const feedback = provider.calls[3]?.at(-1)?.content ?? '';
+  expect(feedback).toContain('package.json');
+  expect(feedback).toContain('protected/new.txt');
+  expect(result).toMatchObject({ outcome: 'ready', summary: 'second try' });
+  expect(reporter.pinned).toHaveLength(1);
+  expect(git('show', '--name-only', '--format=', 'HEAD')).toBe('src/feature.ts');
+  expect(readFileSync(join(worktree, 'package.json'), 'utf8')).toBe('{"original":true}');
+  expect(existsSync(join(worktree, 'protected', 'new.txt'))).toBe(false);
+});
+
 it('sends a correction when the reply is not a tool call', async () => {
   const provider = fake({ nonsense: true }, { action: 'question', question: 'q' });
   await run(provider, tools());
@@ -182,6 +249,19 @@ it('feeds a model error back instead of failing the job', async () => {
   const result = await run(provider, tools());
   expect(result).toEqual({ outcome: 'question', question: 'q' });
   expect(provider.calls[1]?.at(-1)?.content).toContain('could not be read');
+});
+
+it('gives up after three unreadable replies in a row', async () => {
+  const provider = fake(new ModelError('only thinking'), { nonsense: true }, new ModelError('only thinking again'), { action: 'question', question: 'q' });
+  await expect(run(provider, tools())).rejects.toThrow('3 unreadable replies in a row. Last problem: only thinking again');
+  expect(provider.calls).toHaveLength(3);
+});
+
+it('counts only unreadable replies that follow each other', async () => {
+  const bad = () => new ModelError('only thinking');
+  const read = { action: 'read', path: 'check.js' };
+  const provider = fake(bad(), bad(), read, bad(), bad(), read, { action: 'question', question: 'q' });
+  await expect(run(provider, tools())).resolves.toEqual({ outcome: 'question', question: 'q' });
 });
 
 it('stops a job that never finishes after the configured turns', async () => {

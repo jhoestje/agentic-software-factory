@@ -3,6 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { type CommitChange, gitCommitSha, type RepoContext, type WorkspaceView } from '@factory/shared';
+import { withoutHubTokens } from './hub-tokens.js';
 import { StoreError } from './store.js';
 
 const exec = promisify(execFile);
@@ -88,22 +89,33 @@ export class RepoStore {
     return { repository: name, sha, branch, tree, files, truncated };
   }
 
-  /** The diff one commit makes, so the verifier can judge the actual change. */
+  /**
+   * Everything a commit adds to the default branch, so the verifier judges the
+   * whole story and not only its latest fix. A commit the default branch already
+   * holds shows its own diff.
+   */
   async change(name: string, sha: string): Promise<CommitChange> {
     const dir = await this.#commitDirectory(name, sha);
     const subject = (await this.#git(dir, 'show', '-s', '--format=%s', sha)).trim();
-    const diff = await this.#git(dir, 'show', '--format=', '--patch', '--stat', sha);
+    const base = (await this.#git(dir, 'merge-base', 'HEAD', sha).catch(() => '')).trim();
+    const diff = base && base !== sha
+      ? await this.#git(dir, 'diff', '--patch', '--stat', base, sha)
+      : await this.#git(dir, 'show', '--format=', '--patch', '--stat', sha);
     const cut = diff.length > maxDiffBytes;
     return { sha, subject, diff: cut ? `${diff.slice(0, maxDiffBytes)}\n…diff truncated` : diff, truncated: cut };
   }
 
-  /** Checks out the current head of the repository (or the story branch's tip) into a fresh worktree for a job. Detached: work happens on commits, not branches. */
-  async workspace(jobId: number, name: string, branch?: string): Promise<WorkspaceView> {
+  /** Checks out the current head of the repository (or the story branch's tip) into a fresh worktree for one attempt at a job. Detached: work happens on commits, not branches. */
+  async workspace(jobId: number, attempt: number, name: string, branch?: string): Promise<WorkspaceView> {
     const dir = await this.#cloneOf(name);
     const ref = branch ? `refs/heads/${branch}` : 'HEAD';
     const sha = (await this.#git(dir, 'rev-parse', '--verify', `${ref}^{commit}`).catch(() => '')).trim();
     if (!sha) throw new StoreError(404, `${name} has no branch ${branch ?? 'HEAD'}`);
-    return this.#workspaceAt(dir, name, `job-${String(jobId)}`, sha);
+    // Never reuse a folder: it may hold what an earlier attempt, or a Hub with another database, left behind.
+    const folder = `job-${String(jobId)}-${String(attempt)}`;
+    let free = folder;
+    for (let copy = 2; existsSync(this.#worktreePath(free)); copy++) free = `${folder}-${String(copy)}`;
+    return this.#workspaceAt(dir, name, free, sha);
   }
 
   /** The factory's remote branches on the repository (everything under refs/heads/sf/). */
@@ -115,15 +127,25 @@ export class RepoStore {
   }
 
   /**
-   * Gives a story its own remote branch and pushes it, or adopts a matching
-   * branch that already exists. The name must be a `sf/…` name; `atSha` pins the
-   * branch to a specific commit (the default is the default branch's head).
+   * Gives a story its own remote branch and pushes it. The name must be a
+   * `sf/…` name; `atSha` pins the branch to a specific commit (the default is the
+   * default branch's head). A branch that already exists is adopted when it is
+   * the story's own (`owned`) or holds nothing new; one with other work on it is
+   * refused, so two pieces of work never mix.
    */
-  async createBranch(name: string, branch: string, atSha?: string): Promise<{ branch: string; base: string; adopted: boolean }> {
+  async createBranch(
+    name: string, branch: string, { atSha, owned = false }: { atSha?: string; owned?: boolean } = {},
+  ): Promise<{ branch: string; base: string; adopted: boolean }> {
     if (!branchName.test(branch)) throw new StoreError(400, `Branch names must look like sf/<words-with-dashes>`);
     const dir = await this.#cloneOf(name);
     const existing = (await this.#git(dir, 'rev-parse', '--verify', `refs/heads/${branch}^{commit}`).catch(() => '')).trim();
-    if (existing) return { branch, base: existing, adopted: true };
+    if (existing) {
+      const unused = atSha === undefined
+        ? await this.#git(dir, 'merge-base', '--is-ancestor', existing, 'HEAD').then(() => true, () => false)
+        : existing === atSha;
+      if (!owned && !unused) throw new StoreError(409, `Branch ${branch} already holds work; choose another name`);
+      return { branch, base: existing, adopted: true };
+    }
     const base = atSha ?? (await this.#git(dir, 'rev-parse', 'HEAD')).trim();
     await this.#git(dir, 'push', 'origin', `${base}:refs/heads/${branch}`);
     await this.#git(dir, 'update-ref', `refs/heads/${branch}`, base);
@@ -159,8 +181,12 @@ export class RepoStore {
     return dir;
   }
 
+  #worktreePath(folder: string): string {
+    return join(this.#options.worktrees ?? join(this.#options.dir, 'worktrees'), folder);
+  }
+
   async #workspaceAt(dir: string, name: string, folder: string, sha: string): Promise<WorkspaceView> {
-    const path = join(this.#options.worktrees ?? join(this.#options.dir, 'worktrees'), folder);
+    const path = this.#worktreePath(folder);
     if (!existsSync(path)) await this.#git(dir, 'worktree', 'add', '--detach', path, sha);
     return { path, repository: name, sha };
   }
@@ -205,10 +231,7 @@ export class RepoStore {
   async #git(dir: string | null, ...args: string[]): Promise<string> {
     // The token travels in the environment, never in argv: it must not appear in a process list or an error message.
     // GIT_TERMINAL_PROMPT and an empty credential.helper keep git from stalling on a prompt when auth fails.
-    const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
-    delete env.HUB_GITHUB_TOKEN;
-    delete env.HUB_MONDAY_TOKEN;
-    delete env.HUB_ADO_TOKEN;
+    const env: NodeJS.ProcessEnv = { ...withoutHubTokens(process.env), GIT_TERMINAL_PROMPT: '0' };
     if (this.#options.token && (args[0] === 'fetch' || args[0] === 'clone' || args[0] === 'push')) {
       env.GIT_CONFIG_COUNT = '2';
       env.GIT_CONFIG_KEY_0 = 'http.extraHeader';

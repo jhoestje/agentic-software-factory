@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -75,7 +75,7 @@ describe('RepoStore branches', () => {
 
   it('checks out a worktree at the branch tip and pushes job commits to the branch', async () => {
     await repos.createBranch('chef/tasks', 'sf/red-banner');
-    const view = await repos.workspace(3, 'chef/tasks', 'sf/red-banner');
+    const view = await repos.workspace(3, 1, 'chef/tasks', 'sf/red-banner');
     expect(git(view.path, 'rev-parse', 'HEAD')).toBe(git(source, 'rev-parse', 'main'));
     writeFileSync(join(view.path, 'src', 'new.ts'), 'export const y = 2;');
     git(view.path, 'add', '-A');
@@ -125,6 +125,69 @@ describe('the branch routes', () => {
     const refused = await branch(architect.job, architect.sessionId, 'sf/late');
     expect(refused.statusCode).toBe(400);
     expect(refused.json<{ error: string }>().error).toContain('triage');
+  });
+
+  const importAnother = () =>
+    store.importStory({ title: 'Another story', description: 'D' }, {
+      type: 'github-issue', id: 's-2', number: 2, url: 'https://example.com/issue/2', repository: 'Chef/Tasks',
+    }, limits)?.id ?? '';
+
+  it('never gives two stories the same branch', async () => {
+    const first = claim('chief-of-staff');
+    expect((await branch(first.job, first.sessionId, 'sf/red-banner')).statusCode).toBe(200);
+    report(first, { outcome: 'ready', acceptanceCriteria: ['x'], reasons: [], inferred: [] });
+    const other = importAnother();
+    const second = claim('chief-of-staff');
+    const refused = await branch(second.job, second.sessionId, 'sf/red-banner');
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json<{ error: string }>().error).toContain('another story');
+    expect(store.storyState(other).branch).toBeNull();
+    expect((await branch(second.job, second.sessionId, 'sf/other-banner')).statusCode).toBe(200);
+  });
+
+  it('refuses the second story also when both asked at the same moment', () => {
+    const other = importAnother();
+    const created = { branch: 'sf/same', base: git(source, 'rev-parse', 'main'), adopted: false };
+    store.recordBranchCreated(storyId, created, 'hub');
+    expect(() => { store.recordBranchCreated(other, created, 'hub'); }).toThrow('another story');
+    store.recordBranchCreated(storyId, created, 'hub'); // its own story may repeat it
+  });
+
+  it('adopts an unclaimed branch only while it holds no work of its own', async () => {
+    git(source, 'branch', 'sf/empty');
+    git(source, 'checkout', '-b', 'sf/has-work');
+    writeFileSync(join(source, 'src', 'other.ts'), 'export const other = 1;');
+    git(source, 'add', '-A');
+    git(source, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-m', 'other work');
+    git(source, 'checkout', 'main');
+    const { job, sessionId } = claim('chief-of-staff');
+    const refused = await branch(job, sessionId, 'sf/has-work');
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json<{ error: string }>().error).toContain('already holds work');
+    expect((await branch(job, sessionId, 'sf/empty')).json()).toMatchObject({ branch: 'sf/empty', adopted: true });
+  });
+
+  it('gives a job that is tried again a clean worktree, and keeps the old one', async () => {
+    report(claim('chief-of-staff'), { outcome: 'ready', acceptanceCriteria: ['x'], reasons: [], inferred: [] });
+    report(claim('architect'), { outcome: 'ready', plan: 'P' });
+    report(claim('critic'), { outcome: 'approve', reasons: [] });
+    const fastify = app();
+    const checkout = async () => {
+      const { job, sessionId } = claim('developer'); // registering again gives up the earlier claim
+      const response = await fastify.inject({
+        method: 'POST', url: `/jobs/${String(job.id)}/workspace`, payload: { sessionId, attempt: job.attempt },
+      });
+      expect(response.statusCode).toBe(200);
+      return { id: job.id, attempt: job.attempt, path: response.json<{ path: string }>().path };
+    };
+    const first = await checkout();
+    writeFileSync(join(first.path, 'leftover.txt'), 'half-finished');
+    const second = await checkout();
+    expect(second).toMatchObject({ id: first.id, attempt: first.attempt + 1 });
+    expect(existsSync(join(second.path, 'leftover.txt'))).toBe(false);
+    expect(git(second.path, 'status', '--porcelain')).toBe('');
+    expect(existsSync(join(first.path, 'leftover.txt'))).toBe(true);
+    await fastify.close();
   });
 
   it('lists the factory branches over GET', async () => {

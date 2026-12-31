@@ -80,6 +80,7 @@ export class AdoIntake {
     this.#log = options.log ?? console.log;
     this.#comments = {
       sourceType: 'azure-workitem',
+      refused: new Set(),
       post: async (source, body) => {
         const workItem = adoSource(source);
         const { id } = await this.#rest(
@@ -101,6 +102,8 @@ export class AdoIntake {
         return comments.map(({ id, text }) => ({
           body: text ? stripHtml(text) : null,
           url: `${source.url}#comment-${String(id)}`,
+          // Only people with access to the project can comment on a work item.
+          trusted: true,
         }));
       },
     };
