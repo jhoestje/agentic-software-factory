@@ -120,6 +120,7 @@ Steps (each is exactly one object):
 - {"action":"text","text":"hello"} requires that text to be visible anywhere on the page
 - {"action":"style","text":"hello","property":"background-color","value":"rgb(255, 0, 0)"} requires the element containing that text to have this computed CSS value. Values are browser-computed: "red" is "rgb(255, 0, 0)", lengths are in "px".
 Allowed roles: alert, banner, button, checkbox, combobox, dialog, heading, img, link, listitem, main, menuitem, navigation, option, radio, region, status, switch, tab, textbox.
+The app runs with any dependency apps the project configured (for example its real backend), so checks may rely on data the app loads over its API.
 Every scenario must end with an assertion step (visible, text, style or path) that proves an acceptance criterion. Check only what the criteria ask; do not invent interactions. If no criterion is about rendered UI, return zero scenarios.`;
 
 /**

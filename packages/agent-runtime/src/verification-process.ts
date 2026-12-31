@@ -97,58 +97,105 @@ async function freePort(): Promise<number> {
   });
 }
 
+interface Started {
+  origin: string;
+  proc: ReturnType<typeof launch>;
+}
+
+/** Polls `origin + path` until it answers 2xx; fails after `timeoutMs`. */
+async function probe(origin: string, path: string, timeoutMs: number, stop: AbortSignal): Promise<{ ok: boolean; evidence: string }> {
+  const url = `${origin}${path}`;
+  const polling = AbortSignal.any([stop, AbortSignal.timeout(timeoutMs)]);
+  let status: number | undefined;
+  while (!polling.aborted) {
+    try {
+      const response = await fetch(url, {
+        redirect: 'manual',
+        signal: AbortSignal.any([polling, AbortSignal.timeout(1_000)]),
+      });
+      await response.body?.cancel();
+      status = response.status;
+      if (response.ok) break;
+    } catch {
+      // The server may still be starting.
+    }
+    await delay(200, undefined, { signal: polling }).catch(() => undefined);
+  }
+  stop.throwIfAborted();
+  if (status === undefined || status < 200 || status >= 300) return {
+    ok: false,
+    evidence: `GET ${path} did not return 2xx before the timeout${status === undefined ? '' : ` (last HTTP ${String(status)})`}`,
+  };
+  return { ok: true, evidence: `GET ${path} returned HTTP ${String(status)}` };
+}
+
+/** Launches one app and waits for its probe to succeed, or says why it never became healthy. */
+async function startApp(
+  app: Omit<VerificationApp, 'also'>, cwd: string, stop: AbortSignal, extraEnv: NodeJS.ProcessEnv = {},
+): Promise<AppResult<Started>> {
+  const port = String(app.port ?? (await freePort()));
+  const host = '127.0.0.1';
+  const origin = `http://${host}:${port}`;
+  const command = app.start.replaceAll('{host}', host).replaceAll('{port}', port);
+  const proc = launch(command, cwd, { HOST: host, PORT: port, SERVER_ADDRESS: host, SERVER_PORT: port, ...extraEnv });
+  try {
+    const outcome = await Promise.race([
+      probe(origin, app.path, app.timeoutMs, stop).then((check): AppResult<Started> =>
+        check.ok ? { ok: true, evidence: check.evidence, result: { origin, proc } } : { ok: false, evidence: check.evidence },
+      ),
+      proc.done.then((failure): AppResult<Started> => ({
+        ok: false,
+        evidence: `exited during startup (${failure ?? 'clean exit'})`,
+      })),
+    ]);
+    if (!outcome.ok) await proc.stop();
+    return outcome;
+  } catch (error) {
+    await proc.stop();
+    throw error;
+  }
+}
+
+/**
+ * Starts the app's dependency apps (`also`) in order — each probed healthy
+ * before the next — then the app itself, then runs the check. The checked app's
+ * environment gets the dependency origins as `ALSO_1_ORIGIN`, `ALSO_2_ORIGIN`…
+ * Everything is stopped afterwards; a process that dies mid-check fails it.
+ */
 export async function withApp<T>(
   app: VerificationApp, cwd: string, signal: AbortSignal,
   run: (origin: string, signal: AbortSignal) => Promise<T>,
 ): Promise<AppResult<T>> {
-  const port = String(await freePort());
   signal.throwIfAborted();
-  const host = '127.0.0.1';
-  const origin = `http://${host}:${port}`;
-  const command = app.start.replaceAll('{host}', host).replaceAll('{port}', port);
-  const proc = launch(command, cwd, { HOST: host, PORT: port, SERVER_ADDRESS: host, SERVER_PORT: port });
+  const started: { start: string; proc: ReturnType<typeof launch> }[] = [];
+  const origins: string[] = [];
   const finished = new AbortController();
   const stop = AbortSignal.any([signal, finished.signal]);
-  const running = check();
   try {
-    return await Promise.race([running,
-      proc.done.then((failure): AppResult<T> => ({
+    for (const dep of app.also) {
+      const up = await startApp(dep, cwd, stop);
+      if (!up.ok) return { ok: false, evidence: `Dependency app (${dep.start}): ${up.evidence}` };
+      started.push({ start: dep.start, proc: up.result.proc });
+      origins.push(up.result.origin);
+    }
+    const main = await startApp(
+      app, cwd, stop,
+      Object.fromEntries(origins.map((origin, index) => [`ALSO_${String(index + 1)}_ORIGIN`, origin])),
+    );
+    if (!main.ok) return { ok: false, evidence: main.evidence };
+    started.push({ start: app.start, proc: main.result.proc });
+    const running = run(main.result.origin, stop);
+    const outcome = await Promise.race([
+      running.then((result): AppResult<T> => ({ ok: true, evidence: main.evidence, result })),
+      ...started.map(({ start, proc }) => proc.done.then((failure): AppResult<T> => ({
         ok: false,
-        evidence: `App ${failure ?? 'exited'} before verification completed`,
-      })),
+        evidence: `App (${start}) ${failure ?? 'exited'} before verification completed`,
+      }))),
     ]);
+    await running.catch(() => undefined);
+    return outcome;
   } finally {
     finished.abort();
-    try {
-      await proc.stop();
-    } finally {
-      await running.catch(() => undefined);
-    }
-  }
-
-  async function check(): Promise<AppResult<T>> {
-    const url = `${origin}${app.path}`;
-    const polling = AbortSignal.any([stop, AbortSignal.timeout(app.timeoutMs)]);
-    let status: number | undefined;
-    while (!polling.aborted) {
-      try {
-        const response = await fetch(url, {
-          redirect: 'manual',
-          signal: AbortSignal.any([polling, AbortSignal.timeout(1_000)]),
-        });
-        await response.body?.cancel();
-        status = response.status;
-        if (response.ok) break;
-      } catch {
-        // The server may still be starting.
-      }
-      await delay(200, undefined, { signal: polling }).catch(() => undefined);
-    }
-    stop.throwIfAborted();
-    if (status === undefined || status < 200 || status >= 300) return {
-      ok: false,
-      evidence: `GET ${app.path} did not return 2xx before the timeout${status === undefined ? '' : ` (last HTTP ${String(status)})`}`,
-    };
-    return { ok: true, evidence: `GET ${app.path} returned HTTP ${String(status)}`, result: await run(origin, stop) };
+    await Promise.all(started.map(({ proc }) => proc.stop()));
   }
 }

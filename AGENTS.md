@@ -34,7 +34,11 @@
   then the triage result);
   `src/projects.ts` loads `config/projects/<owner>--<repo>.yaml`, which sets
   the allowed commands, protected paths, optional write `scope` and
-  `maxFileLines` god-file guard, and the verify gate.
+  `maxFileLines` god-file guard, and the verify gate. Its `verification` block
+  runs setup commands, a `smoke` app and browser `ui` scenarios;
+  `verification-process.ts` (`withApp`) starts each app — plus any `also`
+  dependency apps, probed in order — on a free or pinned `port`, injects
+  `ALSO_<n>_ORIGIN`, and stops everything when the check ends.
 - `packages/providers`: the `ModelProvider` interface and its Ollama
   implementation. Providers turn messages into JSON that matches a schema.
 - `packages/hub/src/repos.ts` keeps a bare clone per allowed repository and

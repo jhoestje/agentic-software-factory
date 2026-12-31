@@ -15,6 +15,13 @@ verification:
     start: mvn -f backend/pom.xml -q spring-boot:run
     path: /api/products
   ui:
+    # Apps the UI check needs first. The backend comes up on a fixed port so
+    # the Vite dev proxy (→ localhost:8080) finds it; it is probed before the
+    # frontend starts and both are stopped when the scenarios end.
+    also:
+      - start: mvn -f backend/pom.xml -q spring-boot:run
+        path: /api/products
+        port: 8080
     start: 'npm --prefix frontend run dev -- --host {host} --port {port} --strictPort'
     path: /
     # The verifier model writes extra per-story browser checks from the

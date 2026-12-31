@@ -15,6 +15,15 @@ verification:
   #   start: pnpm start
   #   path: /health
   # ui:
+  #   # Apps the check needs first (e.g. the backend before the frontend): each
+  #   # starts and is probed to 2xx in order, then the checked app starts with
+  #   # their origins in ALSO_1_ORIGIN, ALSO_2_ORIGIN, … Up to 3.
+  #   also:
+  #     - start: mvn -f backend/pom.xml -q spring-boot:run
+  #       path: /api/products
+  #       # A fixed port when another process must reach it at a known address
+  #       # (like a dev-server proxy); omit for a free port, safe for parallel runs.
+  #       port: 8080
   #   start: 'pnpm dev --host {host} --port {port} --strictPort'
   #   path: /
   #   # Optional installed browser channel instead of Playwright's Chromium:

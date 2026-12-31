@@ -280,6 +280,14 @@ honor `HOST` and `PORT` (also exposed as `SERVER_ADDRESS` and `SERVER_PORT` for
 Spring Boot). Use `verification.setup` for dependency installation or other
 setup in the fresh checkout.
 
+A `smoke` or `ui` app that needs other processes first (a backend before the
+frontend) lists them under `also`: each one starts and is probed on its `path`
+in order, then the checked app starts with their origins in `ALSO_1_ORIGIN`,
+`ALSO_2_ORIGIN`, … and every process stops when the check ends. An app that
+must sit on a fixed address — say a dev-server proxy pointing at
+`localhost:8080` — pins it with `port`; omit `port` for a free one, which is
+safe when several verifications run at the same time.
+
 For generated UI, enable `verification.ui` in the project file. The
 [`test-generated-ui` skill](agents/verifier/skills/test-generated-ui/SKILL.md)
 uses evidence from headless Playwright scenarios against the running app. The

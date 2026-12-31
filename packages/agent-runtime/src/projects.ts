@@ -4,10 +4,20 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 
 const appPath = z.string().regex(/^\/(?!\/)[^\s\\#]*$/);
-const app = z.strictObject({
+const depApp = z.strictObject({
   start: z.string().min(1),
   path: appPath,
+  /** A fixed port to listen on; omit it for a free one, which is safe when several verifications run at once. */
+  port: z.number().int().min(1).max(65_535).optional(),
   timeoutMs: z.number().int().min(100).max(10 * 60_000).default(120_000),
+});
+const app = depApp.extend({
+  /**
+   * Apps this check needs first (the backend before the frontend). Each one is
+   * launched and probed to 2xx in order, then the checked app starts; the
+   * checked app sees their origins as `ALSO_1_ORIGIN`, `ALSO_2_ORIGIN`, …
+   */
+  also: z.array(depApp).max(3).default([]),
 });
 export type VerificationApp = z.infer<typeof app>;
 

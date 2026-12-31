@@ -138,6 +138,76 @@ it('stops a running app when the verification claim is cancelled', async () => {
   await expect(fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1_000) })).rejects.toThrow();
 });
 
+it('starts a dependency app first, injects its origin as ALSO_1_ORIGIN, and stops both after', async () => {
+  writeFileSync(join(directory, 'dep.cjs'), `
+    const server = require('node:http').createServer((req, res) => {
+      res.statusCode = req.url === '/health' ? 200 : 404;
+      res.end();
+    });
+    server.listen(Number(process.env.PORT), process.env.HOST, () => {
+      require('node:fs').writeFileSync('dep-port', String(server.address().port));
+    });
+  `);
+  writeFileSync(join(directory, 'app-env.cjs'), `
+    const server = require('node:http').createServer((req, res) => {
+      res.statusCode = req.url === '/health' ? 200 : 404;
+      res.end();
+    });
+    server.listen(Number(process.env.PORT), process.env.HOST, () => {
+      require('node:fs').writeFileSync('also-origin', String(process.env.ALSO_1_ORIGIN));
+    });
+  `);
+  const { handle, tools } = fixture(`verification:
+  setup: [node setup.cjs]
+  smoke:
+    start: node app-env.cjs
+    path: /health
+    also:
+      - start: node dep.cjs
+        path: /health
+        timeoutMs: 5000
+`);
+  await expect(handle(job, new AbortController().signal, tools)).resolves.toEqual(pass);
+  const depPort = readFileSync(join(directory, 'dep-port'), 'utf8');
+  expect(readFileSync(join(directory, 'also-origin'), 'utf8')).toBe(`http://127.0.0.1:${depPort}`);
+  await expect(fetch(`http://127.0.0.1:${depPort}/health`, { signal: AbortSignal.timeout(1_000) })).rejects.toThrow();
+});
+
+it('rejects without starting the checked app when a dependency never becomes healthy', async () => {
+  writeFileSync(join(directory, 'dep.cjs'), `
+    require('node:http').createServer((req, res) => { res.statusCode = 404; res.end(); })
+      .listen(Number(process.env.PORT), process.env.HOST);
+  `);
+  const { handle, tools, structured } = fixture(`verification:
+  setup: [node setup.cjs]
+  smoke:
+    start: node app.cjs
+    path: /health
+    also:
+      - start: node dep.cjs
+        path: /health
+        timeoutMs: 500
+`);
+  await expect(handle(job, new AbortController().signal, tools)).resolves.toMatchObject({
+    outcome: 'reject',
+    findings: [expect.stringContaining('Dependency app (node dep.cjs)')],
+  });
+  expect(structured).not.toHaveBeenCalled();
+  expect(() => readFileSync(join(directory, 'port'))).toThrow('ENOENT');
+});
+
+it('allows dependency apps in the schema but no nesting or out-of-range ports', () => {
+  const base = { verify: 'x', commands: ['x'] };
+  const parse = (also: object) => projectConfig.safeParse({
+    ...base,
+    verification: { smoke: { start: 'x', path: '/', also: [also] } },
+  });
+  expect(parse({ start: 'y', path: '/' }).success).toBe(true);
+  expect(parse({ start: 'y', path: '/', port: 8080 }).success).toBe(true);
+  expect(parse({ start: 'y', path: '/', port: 70000 }).success).toBe(false);
+  expect(parse({ start: 'y', path: '/', also: [] }).success).toBe(false);
+});
+
 function uiFixture(heading = 'Signed in', generate = false, scenarios = true) {
   const channel = browserChannel ? `    channel: ${browserChannel}\n` : '';
   const generated = generate ? '    generate: true\n' : '';
