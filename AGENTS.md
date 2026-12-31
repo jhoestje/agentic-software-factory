@@ -31,7 +31,9 @@
   (read/write/run/question/finish) inside a Hub-made worktree;
   `src/chief-of-staff.ts` is the chief of staff's tool loop
   (`list_story_branches`/`create_story_branch`, `role_status`/`start_role`,
-  then the triage result);
+  then the triage result); a valid answer that skipped the crew check — and
+  the story-branch check when the story has a repository — earns one
+  reminder turn before it is accepted;
   `src/projects.ts` loads `config/projects/<owner>--<repo>.yaml`, which sets
   the allowed commands, protected paths, optional write `scope` and
   `maxFileLines` god-file guard, and the verify gate. Its `verification` block

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { JobTools } from './agent.js';
 import type { Harness } from './harness.js';
 import type { HubClient } from './hub-client.js';
-import { repoSection } from './model-role.js';
+import { repoSection, withSource } from './model-role.js';
 
 const operations = {
   list_story_branches: {
@@ -79,6 +79,13 @@ export function chiefOfStaffRole(harness: Harness, provider: ModelProvider, mode
       await tools.reportContext({ model, messages: context(), reply: json.success ? json.data : 'Invalid model reply' });
     };
 
+    // Duties are instructions a small model can skip; a valid final answer
+    // earns one reminder when they went untouched, then is accepted anyway.
+    const repository = withSource.safeParse(job.payload).data?.source?.repository;
+    let sawCrew = false;
+    let sawBranch = !repository;
+    let reminded = false;
+
     for (let turn = 0; turn < TURNS; turn++) {
       signal.throwIfAborted();
       const reply: ToolReply = await provider.toolTurn(model, messages, toolDefinitions, signal);
@@ -95,12 +102,14 @@ export function chiefOfStaffRole(harness: Harness, provider: ModelProvider, mode
         if (native.name === 'list_story_branches') {
           const branches = await tools.storyBranches().catch((error: unknown) =>
             [`Could not list branches: ${error instanceof Error ? error.message : String(error)}`]);
+          sawBranch = true;
           say(JSON.stringify(branches), native);
           continue;
         }
         if (native.name === 'role_status') {
           const agents = await tools.roleStatus().catch((error: unknown) =>
             [{ error: `Could not list agents: ${error instanceof Error ? error.message : String(error)}` }]);
+          sawCrew = true;
           say(JSON.stringify(agents), native);
           continue;
         }
@@ -110,6 +119,8 @@ export function chiefOfStaffRole(harness: Harness, provider: ModelProvider, mode
             say(`Invalid arguments: ${z.prettifyError(parsed.error)}`, native);
             continue;
           }
+          if (native.name === 'create_story_branch') sawBranch = true;
+          else sawCrew = true;
           try {
             const answer =
               native.name === 'create_story_branch'
@@ -138,7 +149,18 @@ export function chiefOfStaffRole(harness: Harness, provider: ModelProvider, mode
       }
       await report(value);
       const check = stageResults.triage.safeParse(value);
-      if (check.success) return check.data;
+      if (check.success) {
+        if (!reminded && (!sawCrew || !sawBranch)) {
+          reminded = true;
+          const missing = [
+            sawCrew ? '' : 'check the crew with role_status and start_role for offline pipeline roles',
+            sawBranch ? '' : "handle the story's branch with list_story_branches / create_story_branch",
+          ].filter(Boolean).join('; ');
+          say(`Before your final answer you must ${missing}. Call those tools now, then reply with only the result JSON.`);
+          continue;
+        }
+        return check.data;
+      }
       say(`That is not a valid triage result: ${z.prettifyError(check.error)}. Reply with only the result JSON.`);
     }
     throw new Error(`The chief of staff made ${String(TURNS)} moves without a triage result`);

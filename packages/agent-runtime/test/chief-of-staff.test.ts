@@ -78,6 +78,7 @@ const run = (provider: Fake, reporter: JobTools) =>
 it('names the story branch through the scoped tool, then answers with the triage result', async () => {
   const provider = fake(
     { content: '', toolCalls: [call('create_story_branch', { name: 'sf/red-banner' })] },
+    { content: '', toolCalls: [call('role_status', {})] },
     { content: JSON.stringify(ready), toolCalls: [] },
   );
   const reporter = tools();
@@ -93,6 +94,7 @@ it('lets the model look at the existing branches first', async () => {
   const provider = fake(
     { content: '', toolCalls: [call('list_story_branches', {})] },
     { content: '', toolCalls: [call('create_story_branch', { name: 'sf/new-one' })] },
+    { content: '', toolCalls: [call('role_status', {})] },
     { content: JSON.stringify(ready), toolCalls: [] },
   );
   const reporter = tools();
@@ -107,6 +109,7 @@ it('checks the roster and starts missing roles through the Hub', async () => {
   const provider = fake(
     { content: '', toolCalls: [call('role_status', {})] },
     { content: '', toolCalls: [call('start_role', { role: 'developer' })] },
+    { content: '', toolCalls: [call('create_story_branch', { name: 'sf/red-banner' })] },
     { content: JSON.stringify(ready), toolCalls: [] },
   );
   const reporter = tools({
@@ -129,6 +132,7 @@ it('checks the roster and starts missing roles through the Hub', async () => {
 it('hands a start_role refusal back to the model', async () => {
   const provider = fake(
     { content: '', toolCalls: [call('start_role', { role: 'verifier' })] },
+    { content: '', toolCalls: [call('list_story_branches', {})] },
     { content: JSON.stringify(ready), toolCalls: [] },
   );
   const reporter = tools({ startRole: () => Promise.reject(new Error('No agent config names role verifier')) });
@@ -141,6 +145,7 @@ it('hands a start_role refusal back to the model', async () => {
 it('hands the Hub refusal back to the model without throwing', async () => {
   const provider = fake(
     { content: '', toolCalls: [call('create_story_branch', { name: 'sf/taken' })] },
+    { content: '', toolCalls: [call('role_status', {})] },
     { content: JSON.stringify(ready), toolCalls: [] },
   );
   const reporter = tools({
@@ -157,16 +162,68 @@ it('corrects bad tool arguments, unknown tools and a malformed final answer', as
     { content: '', toolCalls: [call('create_story_branch', { nope: 1 })] },
     { content: '', toolCalls: [call('launch_rocket', {})] },
     { content: 'not json', toolCalls: [] },
+    { content: '', toolCalls: [call('role_status', {})] },
+    { content: '', toolCalls: [call('create_story_branch', { name: 'sf/red-banner' })] },
     { content: JSON.stringify(ready), toolCalls: [] },
   );
   const reporter = tools();
   const result = await run(provider, reporter);
   expect(result).toEqual(ready);
-  expect(reporter.created).toEqual([]);
+  expect(reporter.created).toEqual(['sf/red-banner']);
   const all = provider.calls.flat();
   expect(all.some((m) => m.role === 'tool' && m.content.includes('Invalid arguments'))).toBe(true);
   expect(all.some((m) => m.role === 'tool' && m.content.includes('Unknown tool'))).toBe(true);
   expect(all.some((m) => m.role === 'user' && m.content.includes('not a valid triage result'))).toBe(true);
+});
+
+it('reminds once when a valid answer skips the crew and branch duties', async () => {
+  const provider = fake(
+    { content: JSON.stringify(ready), toolCalls: [] },
+    { content: '', toolCalls: [call('role_status', {})] },
+    { content: '', toolCalls: [call('create_story_branch', { name: 'sf/red-banner' })] },
+    { content: JSON.stringify(ready), toolCalls: [] },
+  );
+  const reporter = tools();
+  const result = await run(provider, reporter);
+  expect(result).toEqual(ready);
+  expect(reporter.created).toEqual(['sf/red-banner']);
+  const reminder = provider.calls.flat().find(
+    (m) => m.role === 'user' && m.content.includes('Before your final answer you must'),
+  );
+  expect(reminder?.content).toContain('role_status');
+  expect(reminder?.content).toContain('list_story_branches');
+});
+
+it('accepts the answer when the model still skips duties after the reminder', async () => {
+  const provider = fake(
+    { content: JSON.stringify(ready), toolCalls: [] },
+    { content: JSON.stringify(ready), toolCalls: [] },
+  );
+  const result = await run(provider, tools());
+  expect(result).toEqual(ready);
+  const reminders = provider.calls.flat().filter(
+    (m) => m.role === 'user' && m.content.includes('Before your final answer you must'),
+  );
+  expect(reminders).toHaveLength(1);
+});
+
+it('only owes the crew check when the story has no repository', async () => {
+  const noRepo: Job = {
+    ...job,
+    payload: {
+      title: 'Landing page Red Banner',
+      description: 'Show a red banner on the landing page',
+      source: { type: 'azure-workitem', repository: null },
+    },
+  };
+  const provider = fake(
+    { content: '', toolCalls: [call('role_status', {})] },
+    { content: JSON.stringify(ready), toolCalls: [] },
+  );
+  const result = await chiefOfStaffRole(loadHarness(harnessDir), provider, 'm')(
+    noRepo, new AbortController().signal, tools(),
+  );
+  expect(result).toEqual(ready);
 });
 
 it('stops after eight moves and refuses jobs that are not triage', async () => {
@@ -181,10 +238,11 @@ it('stops after eight moves and refuses jobs that are not triage', async () => {
 it('reports the model context after every turn', async () => {
   const provider = fake(
     { content: '', toolCalls: [call('list_story_branches', {})] },
+    { content: '', toolCalls: [call('role_status', {})] },
     { content: JSON.stringify(ready), toolCalls: [] },
   );
   const reporter = tools();
   await run(provider, reporter);
-  expect(reporter.contexts).toHaveLength(2);
+  expect(reporter.contexts).toHaveLength(3);
   expect(reporter.contexts[0]?.model).toBe('test-model');
 });
