@@ -155,7 +155,7 @@ it('adds the commit diff when the job carries the change under review', async ()
     repoContext: () => Promise.resolve(snapshot),
     commitChange: (name: string, sha: string) =>
       sha === commit
-        ? Promise.resolve({ sha, subject: 'add the thing', diff: '+const thing = 1;', truncated: false })
+        ? Promise.resolve({ sha, diff: '+const thing = 1;', truncated: false })
         : Promise.reject(new Error('no')),
   } as unknown as HubClient;
   const jobWithCommit = job('verification', {
@@ -167,7 +167,7 @@ it('adds the commit diff when the job carries the change under review', async ()
     jobWithCommit, new AbortController().signal, tools(),
   );
   const message = provider.calls[0]?.messages[1]?.content;
-  expect(message).toContain(`commit ${commit} "add the thing"`);
+  expect(message).toContain(`Change under review: commit ${commit}.`);
   expect(message).toContain('+const thing = 1;');
 });
 

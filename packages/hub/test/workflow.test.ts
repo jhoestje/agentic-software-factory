@@ -136,7 +136,7 @@ describe('limits', () => {
       question: null,
       planReworks: reworks,
       verifierRejections: rejections,
-      answers: [{ question: 'What now?', answer: 'Go on' }],
+      answers: [{ question: 'What now?', answer: 'Go on', reason, stage }],
     });
     expect(action).toEqual({ kind: 'queue', stage });
   });
@@ -201,15 +201,53 @@ describe('job payloads', () => {
     commit: 'b'.repeat(40),
   });
   const base = { title: 'T', description: 'D', answers: [] };
-  const criteria = ['one', 'two'];
+  const criteria = [
+    { number: 1, from: 'chief-of-staff', text: 'one' },
+    { number: 2, from: 'chief-of-staff', text: 'two' },
+  ];
+  const plan = { from: 'architect', text: 'P' };
+  const lastReview = { from: 'critic', reasons: ['vague'] };
+  const findings = { from: 'verifier', findings: ['crashes'] };
 
   it.each([
-    ['triage', { ...base, criteria: ['raw'] }],
-    ['planning', { ...base, criteria, lastReview: ['vague'] }],
-    ['plan-review', { ...base, criteria, plan: 'P' }],
-    ['development', { ...base, criteria, plan: 'P', findings: ['crashes'] }],
-    ['verification', { ...base, criteria, plan: 'P', commit: 'b'.repeat(40) }],
-  ] as const)('gives %s only what it needs', (stage, payload) => {
+    ['triage', { ...base, criteria: [{ number: 1, from: 'human', text: 'raw' }] }],
+    ['planning', { ...base, criteria, lastReview, previousPlan: plan }],
+    ['plan-review', { ...base, criteria, plan }],
+    ['development', { ...base, criteria, plan, findings }],
+    ['verification', { ...base, criteria, plan, commit: 'b'.repeat(40) }],
+  ] as const)('gives %s only what it needs, and says who wrote it', (stage, payload) => {
     expect(jobPayload(state, stage)).toEqual(payload);
+  });
+
+  it('gives a first plan no previous one', () => {
+    expect(jobPayload(at('planning'), 'planning')).not.toHaveProperty('previousPlan');
+  });
+
+  it('tells the human\'s own criteria from the ones the chief of staff wrote', () => {
+    const mixed = at('planning', { submittedCriteria: ['Rows are\r\n escaped '], criteria: ['Rows are escaped', 'Rows are quoted'] });
+    expect(jobPayload(mixed, 'planning')).toMatchObject({ criteria: [{ from: 'human' }, { from: 'chief-of-staff' }] });
+  });
+
+  describe('questions the human answered', () => {
+    const text = 'The plan was sent back 3 times; the limit is 2. Last reasons: sloppy work';
+    const answered = (reason: 'question' | 'failure' | 'dead' | 'limit', stage: WorkStage) =>
+      at('verification', { answers: [{ question: text, answer: 'Keep it simple', reason, stage }] });
+
+    it.each(['failure', 'dead', 'limit'] as const)('keep a %s message with the role it was about', (reason) => {
+      for (const target of workStages) {
+        const payload = JSON.stringify(jobPayload(answered(reason, 'planning'), target));
+        expect(payload).toContain('Keep it simple');
+        expect(payload.includes('sloppy work')).toBe(target === 'planning');
+        expect(payload.includes('sent back')).toBe(target === 'planning');
+        expect(payload).toContain('"askedBy":"hub"');
+      }
+    });
+
+    it('name the role that asked, for every later role', () => {
+      for (const target of workStages)
+        expect(jobPayload(answered('question', 'development'), target)).toMatchObject({
+          answers: [{ askedBy: 'developer', question: text, answer: 'Keep it simple' }],
+        });
+    });
   });
 });

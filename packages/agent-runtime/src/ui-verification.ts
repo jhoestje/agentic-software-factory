@@ -109,7 +109,7 @@ function failed(kind: string, scenario: string, step: string): UIResult {
 /** The structured reply the verifier model must give when writing browser checks. */
 export const generatedChecks = z.strictObject({ scenarios: z.array(uiScenario).max(5) });
 
-const generatorPrompt = `You write browser checks that prove a UI change is real. From the story, its acceptance criteria, the approved plan and the code diff, produce up to 5 scenarios a headless browser runs against the app under test.
+const generatorPrompt = `You write browser checks that prove a UI change is real. From the story, its acceptance criteria, the approved plan and the code diff, produce up to 5 scenarios a headless browser runs against the app under test. The criteria decide what to check; the plan is the architect's proposal and only helps you find your way.
 
 Each scenario: {"name":"...","path":"/start","steps":[...]}. The browser opens <origin><path> first. Every path starts with exactly one "/"; the app origin is added for you.
 Steps (each is exactly one object):
@@ -136,8 +136,8 @@ export async function generateUIScenarios(
     source: z.object({ repository: z.string() }),
     commit: z.string(),
   }).parse(job.payload);
-  const { sha, subject, diff, truncated } = await hub.commitChange(repository, commit);
-  const change = `\n\nChange under review: commit ${sha} "${subject}".${truncated ? ' The diff is cut short.' : ''}\n${diff}`;
+  const { sha, diff, truncated } = await hub.commitChange(repository, commit);
+  const change = `\n\nChange under review: commit ${sha}.${truncated ? ' The diff is cut short.' : ''}\n${diff}`;
   const messages: ChatMessage[] = [
     { role: 'system', content: generatorPrompt },
     { role: 'user', content: `Reply with only the JSON checks.\n\n${JSON.stringify(job.payload)}${change}` },

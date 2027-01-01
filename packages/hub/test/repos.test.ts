@@ -94,7 +94,7 @@ describe('RepoStore', () => {
     git(source, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-m', 'bump x');
     const sha = git(source, 'rev-parse', 'HEAD');
     const change = await repos.change('chef/tasks', sha);
-    expect(change.subject).toBe('bump x');
+    expect(JSON.stringify(change)).not.toContain('bump x'); // the message is the developer's own claim
     expect(change.diff).toContain('export const x = 2;');
     expect(change.truncated).toBe(false);
     await expect(repos.change('chef/tasks', '0'.repeat(40))).rejects.toThrow('not a commit');
@@ -117,8 +117,8 @@ describe('the change under review', () => {
     const fix = commit('fix.txt');
     git(source, 'checkout', 'main');
     commit('unrelated.txt');
-    const { sha, subject, diff } = await repos.change('chef/tasks', fix);
-    expect({ sha, subject }).toEqual({ sha: fix, subject: 'fix.txt' });
+    const { sha, diff } = await repos.change('chef/tasks', fix);
+    expect(sha).toBe(fix);
     expect(diff).toContain('feature.txt');
     expect(diff).toContain('fix.txt');
     expect(diff).not.toContain('unrelated.txt');

@@ -111,10 +111,9 @@ export const repoContext = z.object({
 });
 export type RepoContext = z.infer<typeof repoContext>;
 
-/** One commit's diff, as the Hub serves it to the verifier. */
+/** One commit's diff, as the Hub serves it to the verifier. Never the commit message, which holds the developer's claims. */
 export const commitChange = z.object({
   sha: z.string(),
-  subject: z.string(),
   diff: z.string(),
   truncated: z.boolean(),
 });

@@ -150,6 +150,29 @@ names the event to look up in `GET /stories/<id>`, and hides an agent's decision
 that repeats such an answer word for word. Agents do work with your answers, so
 one can still show in other words, or in the code and commit message itself.
 
+#### What each role is told
+
+The Hub puts each job together from the story's history, in code. No model writes
+a summary for the next role, so none can color it. Every part says who wrote it,
+in `from` or `askedBy`:
+
+| Role | Gets, besides the story and your answers |
+|---|---|
+| Chief of staff | The criteria you entered |
+| Architect | The criteria; on a rework also its previous plan and the critic's reasons |
+| Critic | The criteria and the plan |
+| Developer | The criteria and the plan; after a rejection also the verifier's findings |
+| Verifier | The criteria, the plan, the diff, and the results of the checks it ran itself |
+
+- A criterion is `from` `human` only when the chief of staff kept your exact words.
+- The critic and the verifier never get an earlier verdict, an error message or the
+  developer's summary (also not through the commit message), so they judge for themselves.
+- When the Hub itself asked you something, because work was sent back too often or
+  failed, only the role it was about gets the full question. The others read that the
+  work stopped there, and your answer.
+- A question a role asked is passed on as written, with the role's name.
+- Comments in the code are part of the diff, so the verifier does see those.
+
 #### Who answered
 
 Every answer is saved with who gave it, so it can be audited. In

@@ -10,6 +10,15 @@ acceptance criterion. Return exactly one JSON object:
 - `{"outcome": "question", "question": "<one question>"}` — only when the
   criteria or plan are too ambiguous for either call.
 
+## Who wrote what
+
+The title, description and every `answer` are the human's own words. `from` and
+`askedBy` name who wrote each other part: `human`, a role, or the `hub`.
+What a role wrote is its choice or opinion, not a fact: check it against the
+story and the repository. That a plan reached you says nothing about its quality.
+When a criterion from the `chief-of-staff` contradicts the human, the human wins:
+ask.
+
 ## Small questions
 
 Settle a small question yourself when a note under "Project memory" answers it or

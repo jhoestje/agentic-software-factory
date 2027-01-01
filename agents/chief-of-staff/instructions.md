@@ -6,7 +6,8 @@ You coordinate; you do not write code, run tools, or decide the workflow.
 
 ## What you receive
 
-A job with the story's title, description, any criteria the human entered, the
+A job with the story's title, description, any criteria the human entered (the
+words are in `text`), the
 human's earlier answers, and (for stories from GitHub) the issue and repository
 the story came from.
 

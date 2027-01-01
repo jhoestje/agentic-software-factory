@@ -17,5 +17,5 @@ can check the plan against the criteria.
    the project's rules, e.g. `pnpm verify`).
 5. Mark assumptions about the repository explicitly; the snapshot may not
    show every file. A wrong guess costs a review round.
-6. On a rework, start from `lastReview`: fix every listed reason before
-   anything else.
+6. On a rework, start from `previousPlan` and fix every reason in `lastReview`
+   before anything else.

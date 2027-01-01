@@ -87,7 +87,13 @@ describe('submitting a story', () => {
       role: 'chief-of-staff',
       type: 'triage',
       state: 'pending',
-      payload: { title: 'Export CSV', criteria: ['rows are escaped', 'an empty story exports a header'] },
+      payload: {
+        title: 'Export CSV',
+        criteria: [
+          { number: 1, from: 'human', text: 'rows are escaped' },
+          { number: 2, from: 'human', text: 'an empty story exports a header' },
+        ],
+      },
     });
   });
 

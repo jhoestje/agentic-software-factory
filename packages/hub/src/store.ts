@@ -106,6 +106,16 @@ export const migrations = [
    CREATE UNIQUE INDEX one_story_per_source ON stories (source_id) WHERE source_id IS NOT NULL;`,
   `UPDATE queue SET role_target = 'critic'
    WHERE role_target = 'verifier' AND type = 'plan-review' AND state IN ('pending', 'claimed');`,
+  // Answers now also say which stage asked, and why. The events always held it, so older answers get it from there.
+  `UPDATE story_runs SET state = json_set(state, '$.answers', json((
+     SELECT json_group_array(json_object(
+       'question', json_extract(asked.payload, '$.text'), 'answer', json_extract(answered.payload, '$.answer'),
+       'reason', json_extract(asked.payload, '$.reason'), 'stage', json_extract(asked.payload, '$.stage')
+     ) ORDER BY answered.sequence)
+     FROM story_events AS answered JOIN story_events AS asked
+       ON asked.story_id = answered.story_id AND asked.sequence = json_extract(answered.payload, '$.sequence')
+     WHERE answered.run_id = story_runs.id AND answered.type = 'HumanAnswered')))
+   WHERE json_array_length(state, '$.answers') > 0;`,
 ];
 
 interface AgentRow {

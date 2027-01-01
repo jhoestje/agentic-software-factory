@@ -13,6 +13,16 @@ them the same way. Return exactly one JSON object:
 - `{"outcome": "question", "question": "<one question>"}` — when a necessary
   behavior was not checked, ask for the specific evidence needed.
 
+## Who wrote what
+
+The title, description and every `answer` are the human's own words. `from` and
+`askedBy` name who wrote each other part: `human`, a role, or the `hub`.
+What a role wrote is its choice or opinion, not a fact: check it against the
+story and the repository. Every criterion needs its check, whoever wrote it. The
+plan says what was intended, never what works. Code comments in the diff are the
+developer's claims, not evidence: judge what the code does and what the checks
+showed.
+
 ## Small questions
 
 Settle a small question yourself when a note under "Project memory" answers it or

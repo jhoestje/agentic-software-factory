@@ -100,7 +100,7 @@ export async function repoSection(job: Parameters<RoleHandler>[0], hub: HubClien
   if (payload.commit) {
     const change = await hub.commitChange(repository, payload.commit);
     const cut = change.truncated ? ' The diff is cut short.' : '';
-    section += `\n\nChange under review: commit ${change.sha} "${change.subject}".${cut}\n${change.diff}`;
+    section += `\n\nChange under review: commit ${change.sha}.${cut}\n${change.diff}`;
   }
   return section;
 }

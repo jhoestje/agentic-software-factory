@@ -66,7 +66,7 @@ beforeEach(async () => {
     triage: () => ({ outcome: 'ready', acceptanceCriteria: ['works'], reasons: [], inferred: [] }),
     planning: () => ({ outcome: 'ready', plan: 'the plan' }),
     'plan-review': () => ({ outcome: 'approve', reasons: [] }),
-    development: () => ({ outcome: 'ready', summary: 'done', commit: 'a'.repeat(40) }),
+    development: () => ({ outcome: 'ready', summary: 'all criteria are met', commit: 'a'.repeat(40) }),
     verification: () => pass,
   };
 });
@@ -110,7 +110,16 @@ it('asks the human at the third rework, and an answer starts planning again', as
   script['plan-review'] = () => ({ outcome: 'approve', reasons: [] });
   answer(id);
   await until(id, { stage: 'ready-for-review' });
-  expect(workedStages().filter((stage) => stage === 'planning')).toHaveLength(4);
+  const plannings = worked.filter(({ type }) => type === 'planning');
+  expect(plannings).toHaveLength(4);
+  expect(plannings[0]?.payload).not.toHaveProperty('previousPlan');
+  for (const { payload } of plannings.slice(1))
+    expect(payload).toMatchObject({
+      previousPlan: { from: 'architect', text: 'the plan' }, lastReview: { from: 'critic', reasons: ['too vague'] },
+    });
+  const judged = worked.filter(({ type }) => type === 'plan-review' || type === 'verification');
+  expect(JSON.stringify(judged.map(({ payload }) => payload))).not.toMatch(/too vague|sent back/);
+  expect(judged.at(-1)?.payload).toMatchObject({ answers: [{ askedBy: 'hub', answer: 'Go on' }] });
 });
 
 it('gives the developer the findings and verifies again after a rejection', async () => {
@@ -120,8 +129,8 @@ it('gives the developer the findings and verifies again after a rejection', asyn
   startAgents();
   await until(id, { stage: 'ready-for-review' });
   expect(workedStages().slice(3)).toEqual(['development', 'verification', 'development', 'verification']);
-  expect(worked[5]?.payload).toMatchObject({ findings: ['crashes'] });
-  expect(worked[4]?.payload).not.toHaveProperty('summary');
+  expect(worked[5]?.payload).toMatchObject({ findings: { from: 'verifier', findings: ['crashes'] } });
+  for (const index of [4, 6]) expect(JSON.stringify(worked[index]?.payload)).not.toMatch(/all criteria are met|crashes/);
 });
 
 it('asks the human about a pass without evidence, and the agent keeps working', async () => {

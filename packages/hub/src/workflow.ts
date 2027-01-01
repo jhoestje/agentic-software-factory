@@ -39,7 +39,8 @@ export const storyState = z.strictObject({
   /** The job that is queued or being worked on. */
   openJob: z.number().nullable(),
   question: storyQuestion.nullable(),
-  answers: z.array(z.strictObject({ question: z.string(), answer: z.string() })),
+  /** The human's answers. `reason` and `stage` are those of the question. */
+  answers: z.array(z.strictObject({ question: z.string(), answer: z.string(), reason: askReason, stage: workStage })),
   /** Send-backs since the start or the last answered limit question. */
   planReworks: z.number(),
   verifierRejections: z.number(),
@@ -187,7 +188,10 @@ export function apply(state: StoryState, { type, sequence, payload }: StoryEvent
       return {
         ...state,
         question: null,
-        answers: [...state.answers, { question: question.text, answer: answered.answer }],
+        answers: [
+          ...state.answers,
+          { question: question.text, answer: answered.answer, reason: question.reason, stage: question.stage },
+        ],
         ...(question.reason === 'failure' && { failures: 0 }),
         ...(question.reason === 'limit' && (question.stage === 'planning' ? { planReworks: 0 } : { verifierRejections: 0 })),
       };
@@ -303,15 +307,44 @@ function provesAll(criteria: readonly string[], checks: readonly VerificationChe
   );
 }
 
-/** The payload of a stage's job: only what its role needs. */
+/** A criterion counts as the human's only when the chief of staff kept its words; spacing does not matter. */
+function handOverCriteria(submitted: readonly string[], criteria: readonly string[]) {
+  const words = (text: string) => text.trim().replace(/\s+/g, ' ');
+  const own = new Set(submitted.map(words));
+  return criteria.map((text, index) => ({
+    number: index + 1,
+    from: own.has(words(text)) ? 'human' : stageRole.triage,
+    text,
+  }));
+}
+
+/**
+ * An answer as the role on `target` sees it. The Hub's own questions quote reviews and errors, so only the role
+ * they are about gets their text; another role would take over that judgement.
+ */
+function handOverAnswer({ question, answer, reason, stage }: StoryState['answers'][number], target: WorkStage) {
+  if (reason === 'question') return { askedBy: stageRole[stage], question, answer };
+  const shown = stage === target ? question : `The work stopped at ${stage}. How should it go on?`;
+  return { askedBy: 'hub', question: shown, answer };
+}
+
+/**
+ * The payload of a stage's job: only what its role needs, with `from` or `askedBy` naming who wrote each part.
+ * The critic and the verifier judge independently, so they get no earlier verdict and no claim by the maker.
+ */
 export function jobPayload(state: StoryState, target: WorkStage): Job['payload'] {
-  const { title, description, source, answers, criteria, plan, lastReview, findings } = state;
+  const { title, description, source } = state;
+  const answers = state.answers.map((given) => handOverAnswer(given, target));
   const base = { title, description, answers, ...(source && { source }) };
+  const criteria = handOverCriteria(state.submittedCriteria, state.criteria);
+  const plan = state.plan === null ? null : { from: stageRole.planning, text: state.plan };
+  const lastReview = state.lastReview && { from: stageRole['plan-review'], reasons: state.lastReview };
+  const findings = state.findings && { from: stageRole.verification, findings: state.findings };
   switch (target) {
     case 'triage':
-      return { ...base, criteria: state.submittedCriteria };
+      return { ...base, criteria: handOverCriteria(state.submittedCriteria, state.submittedCriteria) };
     case 'planning':
-      return { ...base, criteria, ...(lastReview && { lastReview }) };
+      return { ...base, criteria, ...(lastReview && { lastReview, previousPlan: plan }) };
     case 'plan-review':
       return { ...base, criteria, plan };
     case 'verification':

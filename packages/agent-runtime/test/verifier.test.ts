@@ -58,7 +58,7 @@ function fixture(verification = `verification:\n  setup: [node setup.cjs]\n${smo
   writeFileSync(join(directory, 'chef--tasks.yaml'), `verify: node test.cjs\ncommands: [node test.cjs]\n${verification}`);
   const hub = new HubClient('http://127.0.0.1:1');
   vi.spyOn(hub, 'repoContext').mockResolvedValue({ repository, sha: 'b'.repeat(40), branch: 'main', tree: [], files: [], truncated: false });
-  vi.spyOn(hub, 'commitChange').mockResolvedValue({ sha: commit, subject: 'work', diff: '+actual change', truncated: false });
+  vi.spyOn(hub, 'commitChange').mockResolvedValue({ sha: commit, diff: '+actual change', truncated: false });
   const structured = vi.fn<ModelProvider['structured']>(() => Promise.resolve(pass));
   const tools = {
     workspace: vi.fn(() => Promise.resolve({ path: directory, repository, sha: commit })),

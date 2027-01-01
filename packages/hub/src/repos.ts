@@ -92,17 +92,16 @@ export class RepoStore {
   /**
    * Everything a commit adds to the default branch, so the verifier judges the
    * whole story and not only its latest fix. A commit the default branch already
-   * holds shows its own diff.
+   * holds shows its own diff. The commit message stays out: it is the developer's summary of its own work.
    */
   async change(name: string, sha: string): Promise<CommitChange> {
     const dir = await this.#commitDirectory(name, sha);
-    const subject = (await this.#git(dir, 'show', '-s', '--format=%s', sha)).trim();
     const base = (await this.#git(dir, 'merge-base', 'HEAD', sha).catch(() => '')).trim();
     const diff = base && base !== sha
       ? await this.#git(dir, 'diff', '--patch', '--stat', base, sha)
       : await this.#git(dir, 'show', '--format=', '--patch', '--stat', sha);
     const cut = diff.length > maxDiffBytes;
-    return { sha, subject, diff: cut ? `${diff.slice(0, maxDiffBytes)}\n…diff truncated` : diff, truncated: cut };
+    return { sha, diff: cut ? `${diff.slice(0, maxDiffBytes)}\n…diff truncated` : diff, truncated: cut };
   }
 
   /** Checks out the current head of the repository (or the story branch's tip) into a fresh worktree for one attempt at a job. Detached: work happens on commits, not branches. */

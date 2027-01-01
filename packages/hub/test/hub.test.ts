@@ -5,7 +5,7 @@ import type { AgentView, ClaimResponse, HeartbeatResponse, Job, RegisterResponse
 import Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp, HubStore, migrations } from '@factory/hub';
+import { buildApp, HubStore, initialState, migrations } from '@factory/hub';
 import type { Limits } from '@factory/hub';
 
 const fixtureLimits: Limits = {
@@ -242,6 +242,34 @@ describe('migrations', () => {
       const story = upgraded.submitStory({ title: 'T', description: 'D' }, fixtureLimits);
       expect(upgraded.listStories()).toMatchObject([{ id: story.id, title: 'T' }]);
       expect(upgraded.getStory(story.id).events).toHaveLength(3);
+    } finally {
+      upgraded.close();
+    }
+  });
+
+  it('adds who asked, and why, to the answers of older stories', () => {
+    const text = (value: unknown) => `'${JSON.stringify(value).replaceAll("'", "''")}'`;
+    const oldAnswers = [{ question: 'Who\'s "it"?', answer: 'You' }, { question: 'Sent back 3 times', answer: 'Go on' }];
+    const state = (answers: unknown) => text({ ...initialState, stage: 'development', answers });
+    const event = (sequence: number, type: string, payload: unknown) =>
+      `('s1', ${String(sequence)}, 1, '${type}', 'hub', ${text(payload)}, 0)`;
+    const upgraded = new HubStore(legacyDatabase(
+      5,
+      `INSERT INTO stories (id, title, description, acceptance_criteria, created_at) VALUES ('s1', 'T', 'D', '[]', 0), ('s2', 'T', 'D', '[]', 0)`,
+      `INSERT INTO story_runs (story_id, number, state, started_at, updated_at)
+       VALUES ('s1', 1, ${state(oldAnswers)}, 0, 0), ('s2', 1, ${state([])}, 0, 0)`,
+      `INSERT INTO story_events (story_id, sequence, run_id, type, actor, payload, created_at) VALUES
+       ${event(3, 'HumanAsked', { reason: 'question', text: 'Who\'s "it"?', stage: 'triage' })},
+       ${event(4, 'HumanAnswered', { sequence: 3, answer: 'You' })},
+       ${event(9, 'HumanAsked', { reason: 'limit', text: 'Sent back 3 times', stage: 'planning' })},
+       ${event(12, 'HumanAnswered', { sequence: 9, answer: 'Go on' })}`,
+    ));
+    try {
+      expect(upgraded.storyState('s1').answers).toEqual([
+        { ...oldAnswers[0], reason: 'question', stage: 'triage' },
+        { ...oldAnswers[1], reason: 'limit', stage: 'planning' },
+      ]);
+      expect(upgraded.storyState('s2').answers).toEqual([]);
     } finally {
       upgraded.close();
     }

@@ -12,6 +12,14 @@ worktree: a real checkout of the repository at one commit. On a rework it
 also carries `findings`: what verification failed last time, with the end of the
 output when a command failed.
 
+## Who wrote what
+
+The title, description and every `answer` are the human's own words. `from` and
+`askedBy` name who wrote each other part: `human`, a role, or the `hub`.
+What a role wrote is its choice or opinion, not a fact: check it against the
+story and the repository. The plan is still the work you were given: when it is
+wrong, ask instead of going your own way.
+
 ## How you work
 
 You act one tool call at a time. Read files before you change them. Keep each

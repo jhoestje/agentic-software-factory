@@ -15,6 +15,11 @@
   or a stored story state field; add an optional field or a new event type.
   Only the first line of a finding or review reason reaches the human's question
   (it may be posted on a public issue); put command output below it.
+- Handoffs: `jobPayload` in `workflow.ts` decides what each role is told, and labels
+  who wrote each part (`from`, `askedBy`). The critic and the verifier must never get
+  an earlier verdict, an error text or a claim by the maker, such as the developer's
+  summary or its commit message. The Hub's own questions quote reviews and errors, so
+  only the role they are about gets their text.
 - Story intake: `src/github-intake.ts`, `src/monday-intake.ts` and
   `src/azuredevops-intake.ts` pull ready items from GitHub Projects, monday.com
   boards and Azure DevOps WIQL queries; `src/intake.ts` (`CompositeIntake`) runs
