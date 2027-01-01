@@ -1,4 +1,5 @@
 import {
+  answerer,
   askReason,
   type Job,
   jobOutcome,
@@ -116,7 +117,16 @@ export const eventPayloads = {
   BranchUpdated: z.strictObject({ branch: z.string().min(1), sha: z.string().min(1) }),
   /** The Hub opened a pull request for the story's branch. It stays open; merging is human. */
   PullRequestOpened: z.strictObject({ branch: z.string().min(1), url: z.string() }),
-  HumanAnswered: z.strictObject({ sequence: z.number().int().positive(), answer: z.string() }),
+  /**
+   * `url` is the comment the answer was given in; an answer given on the Hub has none. `by` is who gave it.
+   * Answers from before these fields have neither.
+   */
+  HumanAnswered: z.strictObject({
+    sequence: z.number().int().positive(),
+    answer: z.string(),
+    url: z.string().exactOptional(),
+    by: answerer.exactOptional(),
+  }),
   RunFinished: z.strictObject({ stage }),
 };
 export type EventType = keyof typeof eventPayloads;

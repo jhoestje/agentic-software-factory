@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { JobTools } from './agent.js';
 import type { Harness } from './harness.js';
 import type { HubClient } from './hub-client.js';
+import { checkMemory, confirmNotes, loadMemory, memorySection } from './memory.js';
 import { repoSection, withSource } from './model-role.js';
 
 const operations = {
@@ -42,9 +43,10 @@ const TURNS = 8;
  * The Chief of Staff: triage with a scoped branch skill. The Hub is the
  * gateway — the model only ever names a branch; the Hub validates the name,
  * pushes it with the credentials it alone holds, and records the event. The
- * model may also leave the branch to the Hub's fallback naming.
+ * model may also leave the branch to the Hub's fallback naming. The human's
+ * standing answers in `memoryDir` join the prompt of every story.
  */
-export function chiefOfStaffRole(harness: Harness, provider: ModelProvider, model: string, hub?: HubClient) {
+export function chiefOfStaffRole(harness: Harness, provider: ModelProvider, model: string, hub?: HubClient, memoryDir?: string) {
   const system =
     `${harness.systemPrompt}\n\nYou may call tools before your final answer:\n` +
     `- list_story_branches — the factory's remote branches on this repository.\n` +
@@ -57,8 +59,10 @@ export function chiefOfStaffRole(harness: Harness, provider: ModelProvider, mode
 
   return async (job: Job, signal: AbortSignal, tools: JobTools): Promise<Job['result']> => {
     if (job.type !== 'triage') throw new Error(`A chief of staff only takes triage jobs; this is ${job.type}`);
+    const repository = withSource.safeParse(job.payload).data?.source?.repository;
+    const memory = memoryDir === undefined ? [] : loadMemory(memoryDir, repository);
     const messages: ToolMessage[] = [
-      { role: 'system', content: system },
+      { role: 'system', content: system + memorySection(memory) },
       {
         role: 'user',
         content: `Do this job and reply with only the result JSON.\n\n${JSON.stringify({ type: job.type, payload: job.payload })}${await repoSection(job, hub)}`,
@@ -81,10 +85,10 @@ export function chiefOfStaffRole(harness: Harness, provider: ModelProvider, mode
 
     // Duties are instructions a small model can skip; a valid final answer
     // earns one reminder when they went untouched, then is accepted anyway.
-    const repository = withSource.safeParse(job.payload).data?.source?.repository;
     let sawCrew = false;
     let sawBranch = !repository;
     let reminded = false;
+    let checkedMemory = memory.length === 0;
 
     for (let turn = 0; turn < TURNS; turn++) {
       signal.throwIfAborted();
@@ -150,6 +154,15 @@ export function chiefOfStaffRole(harness: Harness, provider: ModelProvider, mode
       await report(value);
       const check = stageResults.triage.safeParse(value);
       if (check.success) {
+        // Not on the last turn: a question beats a failed job.
+        if (check.data.outcome === 'question' && !checkedMemory && turn < TURNS - 1) {
+          checkedMemory = true;
+          say(
+            checkMemory('put the decision in acceptanceCriteria and in inferred, and reply with the ready result.') +
+              ' Reply with only the result JSON.',
+          );
+          continue;
+        }
         if (!reminded && (!sawCrew || !sawBranch)) {
           reminded = true;
           const missing = [
@@ -159,7 +172,9 @@ export function chiefOfStaffRole(harness: Harness, provider: ModelProvider, mode
           say(`Before your final answer you must ${missing}. Call those tools now, then reply with only the result JSON.`);
           continue;
         }
-        return check.data;
+        return check.data.outcome === 'ready'
+          ? { ...check.data, inferred: confirmNotes(check.data.inferred, memory) }
+          : check.data;
       }
       say(`That is not a valid triage result: ${z.prettifyError(check.error)}. Reply with only the result JSON.`);
     }

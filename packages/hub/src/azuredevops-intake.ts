@@ -50,7 +50,13 @@ const workItemsResult = z.object({
   ),
 });
 const commentCreated = z.object({ id: z.number() });
-const commentsResult = z.object({ comments: z.array(z.object({ id: z.number(), text: z.string().nullable() })) });
+const commentsResult = z.object({
+  comments: z.array(z.object({
+    id: z.number(),
+    text: z.string().nullable(),
+    createdBy: z.object({ id: z.string(), displayName: z.string() }).nullish(),
+  })),
+});
 
 export interface AdoIntakeOptions {
   readonly store: HubStore;
@@ -99,11 +105,12 @@ export class AdoIntake {
           undefined,
           commentsResult,
         );
-        return comments.map(({ id, text }) => ({
+        return comments.map(({ id, text, createdBy }) => ({
           body: text ? stripHtml(text) : null,
           url: `${source.url}#comment-${String(id)}`,
           // Only people with access to the project can comment on a work item.
           trusted: true,
+          author: createdBy ? { id: createdBy.id, name: createdBy.displayName } : null,
         }));
       },
     };

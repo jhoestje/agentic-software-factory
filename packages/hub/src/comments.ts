@@ -1,4 +1,4 @@
-import type { StorySource } from '@factory/shared';
+import type { Answerer, StorySource } from '@factory/shared';
 import { messageOf } from './config-file.js';
 import { StoreError, type HubStore } from './store.js';
 import { answerTrace, questionTrace, withoutWorktreePaths } from './trace.js';
@@ -9,6 +9,8 @@ export interface ChannelComment {
   url: string;
   /** Whether the writer may answer for the human. A stranger's comment never moves a story. */
   trusted: boolean;
+  /** The signed-in writer, or null when the system does not say. */
+  author: { id: string; name: string } | null;
 }
 
 /**
@@ -26,6 +28,12 @@ export interface CommentChannel {
   /** Lists every comment on the item. */
   list(source: StorySource): Promise<ChannelComment[]>;
 }
+
+const via: Record<StorySource['type'], Answerer['via']> = {
+  'github-issue': 'github',
+  'monday-item': 'monday',
+  'azure-workitem': 'azure-devops',
+};
 
 /** Tags carry the hub id — `#sf-ask-11-john-pc` — so answers never reach the wrong hub. */
 const questionTag = (sequence: number, hub: string) => `#sf-ask-${String(sequence)}-${hub}`;
@@ -78,14 +86,17 @@ export async function syncQuestions(
         if (!body || !tag) continue;
         const answer = body.slice(tag.length).trim();
         if (!answer) continue;
-        if (!reply.trusted) {
-          if (!channel.refused.has(reply.url))
-            log(`Ignored an answer to story ${storyId} from someone without access to the repository: ${reply.url}`);
+        // An answer nobody can be held to would leave a hole in the audit.
+        if (!reply.trusted || !reply.author) {
+          const reason = reply.trusted ? `: ${source.type} does not say who wrote it` : ' from someone without access to the repository';
+          if (!channel.refused.has(reply.url)) log(`Ignored an answer to story ${storyId}${reason}: ${reply.url}`);
           channel.refused.add(reply.url);
           continue;
         }
         try {
-          const answered = store.answerStory(storyId, { sequence: question.sequence, answer });
+          const answered = store.answerStory(storyId, { sequence: question.sequence, answer }, {
+            by: { via: via[source.type], ...reply.author, verified: true }, url: reply.url,
+          });
           log(`Answered the question of story ${storyId} from ${reply.url}: ${answer.slice(0, 60)}`);
           await channel.post(
             source,

@@ -93,9 +93,23 @@ export const storyDetail = z.object({
 });
 export type StoryDetail = z.infer<typeof storyDetail>;
 
-/** An answer to a story's open question. */
-export const storyAnswerRequest = z.strictObject({ sequence: z.number().int().positive(), answer: nonBlank });
+/** An answer to a story's open question. The Hub has no sign-in, so `answeredBy` is only what the sender says. */
+export const storyAnswerRequest = z.strictObject({ sequence: z.number().int().positive(), answer: nonBlank, answeredBy: nonBlank });
 export type StoryAnswerRequest = z.infer<typeof storyAnswerRequest>;
+
+/**
+ * Who answered a question, for an audit. This is personal data that stays in the story's history: no email
+ * address, and never in a prompt, a log or a pull request.
+ */
+export const answerer = z.strictObject({
+  via: z.enum(['github', 'monday', 'azure-devops', 'hub']),
+  /** The account's id in that system. It stays the same when the person changes their name. */
+  id: z.string().min(1).exactOptional(),
+  name: nonBlank,
+  /** Whether the system had the person sign in. False on the Hub, which has no sign-in. */
+  verified: z.boolean(),
+});
+export type Answerer = z.infer<typeof answerer>;
 
 /** A verifier's check of one acceptance criterion, numbered from 1 (Q27). */
 export const verificationCheck = z.strictObject({
@@ -111,9 +125,26 @@ export const inferredField = z.strictObject({
   value: z.json(),
   confidence: z.number().min(0).max(1),
   reason: nonBlank,
+  /** The project memory note it came from, as `<folder>/<file>`. */
+  note: z.string().exactOptional(),
 });
 export type InferredField = z.infer<typeof inferredField>;
 
+/** A small question an agent settled itself instead of asking the human. Shown on the pull request. */
+export const decision = z.strictObject({
+  question: nonBlank,
+  answer: nonBlank,
+  reason: nonBlank,
+  /** The project memory note it came from, as `<folder>/<file>`. */
+  note: z.string().exactOptional(),
+});
+export type Decision = z.infer<typeof decision>;
+
+/** Every choice an agent made for the human. Optional, because results from before this field have none. */
+export const decisions = z
+  .array(decision)
+  .describe('Every choice you made that the story, criteria, plan and answers did not specify, such as a text, color or default. Empty when there was none.')
+  .exactOptional();
 const questionResult = z.strictObject({ outcome: z.literal('question'), question: nonBlank });
 const reasons = z.array(nonBlank);
 const verification = { findings: z.array(nonBlank), checks: z.array(verificationCheck) };
@@ -142,21 +173,21 @@ export const stageResults = {
     questionResult,
   ]),
   planning: z.discriminatedUnion('outcome', [
-    z.strictObject({ outcome: z.literal('ready'), plan: nonBlank }),
+    z.strictObject({ outcome: z.literal('ready'), plan: nonBlank, decisions }),
     questionResult,
   ]),
   'plan-review': z.discriminatedUnion('outcome', [
-    z.strictObject({ outcome: z.literal('approve'), reasons }),
-    z.strictObject({ outcome: z.literal('rework'), reasons: reasons.min(1) }),
+    z.strictObject({ outcome: z.literal('approve'), reasons, decisions }),
+    z.strictObject({ outcome: z.literal('rework'), reasons: reasons.min(1), decisions }),
     questionResult,
   ]),
   development: z.discriminatedUnion('outcome', [
-    z.strictObject({ outcome: z.literal('ready'), summary: nonBlank, commit: z.string().min(40) }),
+    z.strictObject({ outcome: z.literal('ready'), summary: nonBlank, commit: z.string().min(40), decisions }),
     questionResult,
   ]),
   verification: z.discriminatedUnion('outcome', [
-    z.strictObject({ outcome: z.literal('pass'), ...verification }),
-    z.strictObject({ outcome: z.literal('reject'), ...verification, findings: verification.findings.min(1) }),
+    z.strictObject({ outcome: z.literal('pass'), ...verification, decisions }),
+    z.strictObject({ outcome: z.literal('reject'), ...verification, findings: verification.findings.min(1), decisions }),
     questionResult,
   ]),
 };

@@ -3,15 +3,19 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { ModelError, type ModelProvider, type ToolCall, type ToolDefinition, type ToolMessage, type ToolReply } from '@factory/model-provider';
-import type { Job, ModelContext, WorkspaceView } from '@factory/shared';
+import { decisions, type Job, type ModelContext, type WorkspaceView } from '@factory/shared';
 import { z } from 'zod';
 import type { JobTools } from './agent.js';
 import type { Harness } from './harness.js';
+import { checkMemory, confirmNotes, loadMemory, memorySection } from './memory.js';
+import { schemaForModel } from './model-role.js';
 import { globToRegExp, loadProject, projectConfig } from './projects.js';
 
 const run = promisify(execFile);
 
 const OUTPUT_LIMIT = 8000;
+/** Leaves room under OUTPUT_LIMIT for the question that follows the diff. */
+const DIFF_LIMIT = 6000;
 /** Replies in a row that are no usable tool call before the job is given up. A new job starts with a clean conversation. */
 const UNREADABLE_LIMIT = 3;
 
@@ -23,10 +27,10 @@ const operations = {
   write: { description: 'Write a whole file in the worktree.', args: z.strictObject({ path: z.string().min(1), content: z.string() }) },
   run: { description: 'Run one exact allowed command.', args: z.strictObject({ command: z.string().min(1) }) },
   question: { description: 'Pause the story and ask the human a question.', args: z.strictObject({ question: z.string().min(1) }) },
-  finish: { description: 'Run the verify gate and hand back the finished change.', args: z.strictObject({ summary: z.string().min(1) }) },
+  finish: { description: 'Run the verify gate and hand back the finished change.', args: z.strictObject({ summary: z.string().min(1), decisions }) },
 };
 const toolDefinitions: ToolDefinition[] = Object.entries(operations).map(([name, { description, args }]) => ({
-  name, description, parameters: z.toJSONSchema(args, { target: 'draft-7' }),
+  name, description, parameters: schemaForModel(args),
 }));
 const toolCall = z.discriminatedUnion('action', [
   operations.read.args.extend({ action: z.literal('read') }),
@@ -77,8 +81,8 @@ const tail = (text: string): string =>
   text.length <= OUTPUT_LIMIT ? text : `...(earlier output cut)...\n${text.slice(-OUTPUT_LIMIT)}`;
 
 /** The developer: an agent loop with read/write/run/question/finish tools inside the Hub's worktree (Q15, Q23, Q32). */
-export function developerRole(harness: Harness, provider: ModelProvider, model: string, projectsDir: string, apiKeyEnv?: string) {
-  const system = `${harness.systemPrompt}\n\nUse exactly one of the provided tools per turn. If native tool calls are unavailable, reply with exactly one JSON object:\n- {"action":"read","path":"src/app.ts"} reads a file.\n- {"action":"write","path":"src/app.ts","content":"..."} writes a whole file.\n- {"action":"run","command":"pnpm verify"} runs an allowed command in the worktree.\n- {"action":"question","question":"..."} asks your manager for an answer.\n- {"action":"finish","summary":"..."} finishes: the verify command runs, and a pass commits your changes.\nRead the code before changing it. Keep changes small. finish only passes when verify passes.`;
+export function developerRole(harness: Harness, provider: ModelProvider, model: string, projectsDir: string, apiKeyEnv?: string, memoryDir?: string) {
+  const system = `${harness.systemPrompt}\n\nUse exactly one of the provided tools per turn. If native tool calls are unavailable, reply with exactly one JSON object:\n- {"action":"read","path":"src/app.ts"} reads a file.\n- {"action":"write","path":"src/app.ts","content":"..."} writes a whole file.\n- {"action":"run","command":"pnpm verify"} runs an allowed command in the worktree.\n- {"action":"question","question":"..."} asks your manager for an answer.\n- {"action":"finish","summary":"...","decisions":[{"question":"...","answer":"...","reason":"...","note":"<folder>/<file>"}]} finishes: the verify command runs, and a pass commits your changes.\nRead the code before changing it. Keep changes small. finish only passes when verify passes.`;
 
   return async (job: Job, signal: AbortSignal, tools: JobTools): Promise<Job['result']> => {
     if (job.type !== 'development') throw new Error(`A developer only takes development jobs; this is ${job.type}`);
@@ -110,8 +114,10 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
       `Write scope: ${scope.join(', ') || 'anywhere'}\n` +
       `Max file lines: ${String(maxFileLines ?? 'none')}\nVerify: ${verify}${rulesText}`;
 
+    const memory = memoryDir === undefined ? [] : loadMemory(memoryDir, repository);
+    let checkedMemory = memory.length === 0;
     const messages: ToolMessage[] = [
-      { role: 'system', content: system },
+      { role: 'system', content: system + memorySection(memory) },
       { role: 'user', content: user },
     ];
     const say = (content: string, call?: ToolCall) => {
@@ -137,6 +143,7 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
       return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? undefined : { full, rel: rel.replaceAll(sep, '/') };
     };
 
+    let askedForDecisions = false;
     let unreadable = 0;
     const countUnreadable = (problem: string) => {
       unreadable += 1;
@@ -226,6 +233,12 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
           break;
         }
         case 'question':
+          // Not on the last turn: a question beats a failed job.
+          if (!checkedMemory && turn < project.turns - 1) {
+            checkedMemory = true;
+            result(checkMemory('go on with the work, and list it in decisions when you finish.'));
+            break;
+          }
           return { outcome: 'question', question: action.question };
         case 'finish': {
           const verifyOutput = await output(verify, worktree, env);
@@ -272,6 +285,18 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
               break;
             }
           }
+          // Small models send an empty list next to texts and colors they made up. Ask once, with the change in view.
+          if (!action.decisions?.length && !askedForDecisions && turn < project.turns - 1) {
+            askedForDecisions = true;
+            const diff = await git(worktree, env, ['diff', '--cached', '--no-ext-diff', workspace.sha]);
+            result(
+              `${diff.length > DIFF_LIMIT ? `${diff.slice(0, DIFF_LIMIT)}\n...(rest of the change cut)...` : diff}\n\n` +
+                'Verify passed, but you listed no decisions. Above is your change. Which texts, colors, sizes, names a user ' +
+                'sees, or defaults in it did the story, criteria, plan and answers not specify? Finish again with each one ' +
+                'in decisions, or with an empty list when there are none.',
+            );
+            break;
+          }
           await git(worktree, env, [
             '-c', 'user.name=software-factory',
             '-c', `user.email=dev-${String(job.id)}@factory.local`,
@@ -279,7 +304,10 @@ export function developerRole(harness: Harness, provider: ModelProvider, model: 
           ]);
           const sha = await git(worktree, env, ['rev-parse', 'HEAD']);
           await tools.pinCommit(sha);
-          return { outcome: 'ready', summary: action.summary, commit: sha };
+          return {
+            outcome: 'ready', summary: action.summary, commit: sha,
+            ...(action.decisions && { decisions: confirmNotes(action.decisions, memory) }),
+          };
         }
       }
     }

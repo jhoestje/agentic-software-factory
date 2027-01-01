@@ -189,9 +189,10 @@ export function buildApp(
     reply.code(201).send(store.submitStory(storySubmitRequest.parse(request.body), limits.current)),
   );
   app.get('/stories/:id', (request) => store.getStory(storyParams.parse(request.params).id));
-  app.post('/stories/:id/answer', (request) =>
-    store.answerStory(storyParams.parse(request.params).id, storyAnswerRequest.parse(request.body)),
-  );
+  app.post('/stories/:id/answer', (request) => {
+    const { answeredBy, ...answer } = storyAnswerRequest.parse(request.body);
+    return store.answerStory(storyParams.parse(request.params).id, answer, { by: { via: 'hub', name: answeredBy, verified: false } });
+  });
 
   app.get('/intake', (): IntakeStatus => intake?.status ?? { configured: false, lastPull: null });
   app.post('/intake/pull', () => {

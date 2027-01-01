@@ -138,6 +138,42 @@ sf-trace event=question story=<id> question=12 reason=failure stage=development 
 number in `GET /jobs/<id>`. Anyone who can read the issue or pull request can read
 this line.
 
+The pull request also has a **Questions and decisions** list: what you were asked
+and answered (with a link to the posted question), and what an agent settled
+itself. Each entry names the role and job, and the note it came from or the
+agent's own reason. Errors you were asked about are left out, because they may
+quote command output.
+
+An answer is shown there only when you gave it as a comment on the GitHub issue.
+One given through the Hub's API, monday.com or Azure DevOps stays private: the list only
+names the event to look up in `GET /stories/<id>`, and hides an agent's decision
+that repeats such an answer word for word. Agents do work with your answers, so
+one can still show in other words, or in the code and commit message itself.
+
+#### Who answered
+
+Every answer is saved with who gave it, so it can be audited. In
+`GET /stories/<id>`, look at the `HumanAnswered` events:
+
+```json
+{ "sequence": 12, "answer": "...", "url": "<the comment>", "by": { "via": "github", "id": "<account id>", "name": "<login>", "verified": true } }
+```
+
+- `createdAt` on the event is when the Hub picked the answer up; the comment shows
+  when it was written.
+- `verified` is true when the person was signed in to GitHub, monday.com or Azure
+  DevOps. The Hub has no sign-in, so an answer sent to `POST /stories/:id/answer`
+  must carry a name in `answeredBy`, and is saved with `"verified": false`.
+- A comment whose writer is not known, such as a deleted account, is not accepted
+  as an answer.
+- On GitHub, people with write access can edit someone else's comment. The Hub
+  saves the writer, not the editor; the comment's own edit history shows that.
+- The database refuses changes to and deletion of events, but someone with access
+  to the file can get around that. Answers from before this was added have no `by`.
+
+Names and account ids are personal data, and they stay in the history. Agents, logs
+and pull requests do not get them.
+
 ### monday.com and Azure DevOps intake
 
 The Hub can also pull stories and sync the same `#sf-ask` / `#sf-reply` / `#sf-got`
@@ -262,6 +298,33 @@ to the model and its reply is recorded in the story's events as
 `JAVA_HOME`, `PATH` and any model-provider keys in the Hub's shell, and keep
 in mind a spawned agent keeps running after the Hub exits (it polls and
 reconnects).
+
+#### Project memory
+
+So that you don't answer the same thing twice, write it down once in
+[`config/memory/`](config/memory). Every `.md` file there is a note that joins the
+prompt of the chief of staff, architect, critic, developer and verifier:
+
+| Folder | Used for |
+| --- | --- |
+| `config/memory/all/` | Every story |
+| `config/memory/<owner>--<repo>/` | Stories for that repository; wins over `all/` |
+
+[`small-decisions.md`](config/memory/all/small-decisions.md) tells them to settle
+things that are easy to change, such as wording, colors and defaults, with best
+practices, and lists what they must still ask. Delete the file to be asked again.
+
+Notes are read for every story, so an edit needs no restart. What the story or
+your answers say wins over a note. A question is sent back to the model once to
+be checked against the notes before it reaches you. The chief of
+staff writes its decisions into the acceptance criteria, the architect into the
+plan. Every choice is listed on the pull request; a note is named there only when
+the agent was really given it. A developer that lists none is shown its own
+change and asked once more. A note never counts as proof for the verifier. The
+list is what the model reports, so still read the change. Keep the notes for one story under 12,000 characters in
+total, and keep secrets out: notes go to the model and into the story's history,
+and may be quoted in an issue or pull request. Set `"memory"` in the agent's
+file to use another folder.
 
 ### The architect
 
@@ -429,7 +492,7 @@ it must stop when its abort signal fires.
 | GET | `/stories` | Stories, their stage and whether they need the human |
 | POST | `/stories` | Submit a story (title, description, optional criteria) and queue its first job |
 | GET | `/stories/:id` | One story, its open question and its event history |
-| POST | `/stories/:id/answer` | Answer the open question, named by its `sequence` |
+| POST | `/stories/:id/answer` | Answer the open question, named by its `sequence`; `answeredBy` says who you are |
 | GET | `/intake` | Whether story intake is on, and its latest pull |
 | POST | `/intake/pull` | Pull from the configured story sources now |
 

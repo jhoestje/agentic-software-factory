@@ -33,6 +33,7 @@ interface FakeMondayUpdate {
   id: string;
   text_body: string | null;
   body: string | null;
+  creator?: { id: string; name: string } | null;
 }
 
 const defaultConfig = mondayIntakeSchema.parse({
@@ -131,7 +132,9 @@ beforeEach(async () => {
         if (query.includes('updates')) {
           const itemId = Number(variables.item);
           const updates = updatesByItem.get(itemId) ?? [];
-          response.writeHead(200, json).end(JSON.stringify({ data: { items: [{ updates }] } }));
+          response.writeHead(200, json).end(JSON.stringify({
+            data: { items: [{ updates: updates.map((update) => ({ creator: { id: '55', name: 'Head Chef' }, ...update })) }] },
+          }));
           return;
         }
         if (boardsOverride) {
@@ -312,7 +315,10 @@ describe('questions on monday.com items', () => {
     expect(store.getStory(storyId).events).toContainEqual(
       expect.objectContaining({
         type: 'HumanAnswered',
-        payload: { sequence, answer: 'Use slate\nwith #0f172a background' },
+        payload: {
+          sequence, answer: 'Use slate\nwith #0f172a background', url: `${String(item().url)}#update-50`,
+          by: { via: 'monday', id: '55', name: 'Head Chef', verified: true },
+        },
       }),
     );
     expect(posted.at(-1)?.body).toContain(`#sf-got-${String(sequence)}-test-hub`);
@@ -333,7 +339,7 @@ describe('questions on monday.com items', () => {
     });
     await intake.pull();
     expect(store.getStory(storyId).events).toContainEqual(
-      expect.objectContaining({ type: 'HumanAnswered', payload: { sequence, answer: 'Use charcoal' } }),
+      expect.objectContaining({ type: 'HumanAnswered', payload: expect.objectContaining({ sequence, answer: 'Use charcoal' }) as object }),
     );
   });
 
@@ -358,10 +364,14 @@ describe('questions on monday.com items', () => {
     await intake.pull();
     expect(store.getStory(storyId).question).not.toBeNull();
 
+    list.push({ id: '18', text_body: `#sf-reply-${String(sequence)}-test-hub from nobody`, body: null, creator: null });
+    await intake.pull();
+    expect(store.getStory(storyId).question).not.toBeNull();
+
     list.push({ id: '16', text_body: `#sf-a${String(sequence)}-test-hub Legacy tag still works`, body: null });
     await intake.pull();
     expect(store.getStory(storyId).events).toContainEqual(
-      expect.objectContaining({ type: 'HumanAnswered', payload: { sequence, answer: 'Legacy tag still works' } }),
+      expect.objectContaining({ type: 'HumanAnswered', payload: expect.objectContaining({ sequence, answer: 'Legacy tag still works' }) as object }),
     );
   });
 

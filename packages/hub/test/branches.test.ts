@@ -301,12 +301,12 @@ describe('the branch routes', () => {
 });
 
 describe('ensurePullRequest', () => {
-  const driveToReview = async () => {
+  const driveToReview = async (plan: Record<string, Job['result']> = {}) => {
     const { job, sessionId } = claim('chief-of-staff');
     await repos.createBranch('chef/tasks', 'sf/red-banner');
     store.recordBranchCreated(storyId, { branch: 'sf/red-banner', base: git(source, 'rev-parse', 'main'), adopted: false }, 'hub');
     report({ job, sessionId }, { outcome: 'ready', acceptanceCriteria: ['x'], reasons: [], inferred: [] });
-    report(claim('architect'), { outcome: 'ready', plan: 'P' });
+    report(claim('architect'), { outcome: 'ready', plan: 'P', ...plan });
     report(claim('critic'), { outcome: 'approve', reasons: [] });
     report(claim('developer'), { outcome: 'ready', summary: 'done', commit: git(source, 'rev-parse', 'main') });
     report(claim('verifier'), { outcome: 'pass', findings: [], checks: [{ criterion: 1, passed: true, evidence: 'seen' }] });
@@ -339,6 +339,17 @@ describe('ensurePullRequest', () => {
     expect(body.split('\n').at(-1)).toBe(
       `\`sf-trace event=pull-request story=${storyId} branch=sf/red-banner commit=${sha} development_job=4 verification_job=5 rejections=0\``,
     );
+  });
+
+  it('lists the decisions of the crew in the pull request', async () => {
+    await driveToReview({ decisions: [{ question: 'Which red?', answer: '#FF0000', reason: 'Plain red', note: 'all/small.md' }] });
+    const pull = opener();
+    await ensurePullRequest(store, repos, pull, storyId, log);
+    const body = pull.open.mock.calls[0]?.[1].body ?? '';
+    expect(body).toContain('## Questions and decisions');
+    expect(body).toContain('`Which red?`');
+    expect(body).toContain('the architect in job 2, note `all/small.md`');
+    expect(body.split('\n').at(-1)).toContain('sf-trace event=pull-request');
   });
 
   it('leaves unfinished and branchless stories alone', async () => {

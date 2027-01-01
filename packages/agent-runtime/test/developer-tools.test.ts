@@ -136,7 +136,7 @@ it('selects the configured API for a developer and does not pass provider keys t
   const tools = fixture();
   const handler = roleHandler('developer', {
     provider: 'openai', apiKeyEnv: 'FACTORY_TEST_KEY', model: 'm', modelUrl: 'https://compatible.test/v1',
-    harness: harnessDir, hubUrl: 'http://127.0.0.1:1',
+    harness: harnessDir, hubUrl: 'http://127.0.0.1:1', memory: 'no-memory',
   });
   await expect(handler(job, new AbortController().signal, tools)).resolves.toEqual({ outcome: 'question', question: 'Can I proceed?' });
   expect(fetch.mock.calls[0]?.[0]).toEqual(new URL('https://compatible.test/v1/chat/completions'));

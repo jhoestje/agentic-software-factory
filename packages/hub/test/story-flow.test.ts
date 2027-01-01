@@ -151,7 +151,7 @@ describe('history of a job', () => {
     expect(store.getJob(1).state).toBe('dead');
     const { question } = store.getStory(storyId);
     expect(question).toMatchObject({ reason: 'dead', stage: 'triage' });
-    store.answerStory(storyId, { sequence: question?.sequence ?? 0, answer: 'Try again' });
+    store.answerStory(storyId, { sequence: question?.sequence ?? 0, answer: 'Try again' }, { by: { via: 'hub', name: 'Chef', verified: false } });
     expect(claim(sessionId)).toMatchObject({ id: 2, payload: { answers: [{ answer: 'Try again' }] } });
   });
 
@@ -221,10 +221,31 @@ describe('answering', () => {
     return store.getStory(storyId).question?.sequence ?? 0;
   };
 
+  it('takes an answer over the API only with a name, and says nobody checked that name', async () => {
+    const app = buildApp(store, { limits: { current: limits } });
+    const answer = (payload: object) => app.inject({ method: 'POST', url: `/stories/${storyId}/answer`, payload });
+    const sequence = ask();
+    const before = history();
+    for (const bad of [{}, { answeredBy: ' ' }, { answeredBy: 'Chef', verified: true }, { answeredBy: 'Chef', url: 'https://x' }]) {
+      const refused = await answer({ sequence, answer: 'CSV', ...bad });
+      expect(refused.statusCode).toBe(400);
+    }
+    expect((await answer({ sequence, answer: 'CSV' })).json<{ error: string }>().error).toContain('answeredBy');
+    expect(history()).toEqual(before);
+    await answer({ sequence, answer: 'CSV', answeredBy: 'Chef' });
+    const { events } = (await app.inject({ method: 'GET', url: `/stories/${storyId}` })).json<StoryDetail>();
+    expect(events.find(({ type }) => type === 'HumanAnswered')).toMatchObject({
+      actor: 'human', payload: { sequence, answer: 'CSV', by: { via: 'hub', name: 'Chef', verified: false } }, createdAt: expect.any(Number) as number,
+    });
+    // Agents get the answer, not the person.
+    expect(JSON.stringify(store.getJob(2).payload)).not.toContain('Chef');
+    await app.close();
+  });
+
   it('reruns the stage once; a repeated, stale or blank answer changes nothing', async () => {
     const app = buildApp(store, { limits: { current: limits } });
     const answer = (payload: object, id = storyId) =>
-      app.inject({ method: 'POST', url: `/stories/${id}/answer`, payload });
+      app.inject({ method: 'POST', url: `/stories/${id}/answer`, payload: { answeredBy: 'Chef', ...payload } });
     const sequence = ask();
     expect(store.listStories()).toMatchObject([{ needsHuman: true }]);
     expect((await answer({ sequence, answer: ' ' })).statusCode).toBe(400);
@@ -246,7 +267,7 @@ describe('answering', () => {
     const sequence = ask();
     store.close();
     open();
-    store.answerStory(storyId, { sequence, answer: 'CSV' });
+    store.answerStory(storyId, { sequence, answer: 'CSV' }, { by: { via: 'hub', name: 'Chef', verified: false } });
     expect(store.getJob(2)).toMatchObject({ type: 'triage', state: 'pending' });
   });
 });

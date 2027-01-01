@@ -56,7 +56,10 @@ const boardsResponse = z.object({
 });
 
 const updatesResponse = z.object({
-  data: z.object({ items: z.array(z.object({ updates: z.array(z.object({ id: z.string(), text_body: z.string().nullable(), body: z.string().nullable() })) })).nullish() }).nullish(),
+  data: z.object({ items: z.array(z.object({ updates: z.array(z.object({
+    id: z.string(), text_body: z.string().nullable(), body: z.string().nullable(),
+    creator: z.object({ id: z.string(), name: z.string() }).nullish(),
+  })) })).nullish() }).nullish(),
   errors: z.array(z.object({ message: z.string() })).optional(),
 });
 
@@ -119,17 +122,18 @@ export class MondayIntake {
       list: async (source) => {
         const item = mondaySource(source);
           const { data, errors } = await this.#request(
-          'query ($item: ID!) { items(ids: [$item]) { updates { id text_body body } } }',
+          'query ($item: ID!) { items(ids: [$item]) { updates { id text_body body creator { id name } } } }',
           { item: Number(item.item) },
           updatesResponse,
         );
         if (errors?.length) throw new Error(`monday.com: ${errors.map(({ message }) => message).join('; ')}`);
-        return (data?.items?.[0]?.updates ?? []).map(({ id, text_body, body }) => ({
+        return (data?.items?.[0]?.updates ?? []).map(({ id, text_body, body, creator }) => ({
           // body is HTML — text_body is preferred, tags are stripped otherwise
           body: text_body ?? body?.replaceAll(/<[^>]+>/g, '') ?? null,
           url: `${item.url}#update-${id}`,
           // Only people the board's owners let in can write an update.
           trusted: true,
+          author: creator ?? null,
         }));
       },
     };

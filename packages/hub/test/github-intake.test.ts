@@ -52,7 +52,7 @@ let board: { id: string; field: { id: string; options: { id: string; name: strin
 let pages: object[][];
 let reply: { status: number; body: object } | undefined;
 let requests: (GraphRequest & { authorization: string | undefined })[];
-let comments: { body: string; html_url: string; author_association?: string }[];
+let comments: { body: string; html_url: string; author_association?: string; user?: { id: number; login: string } | null }[];
 let posted: { body: string }[];
 let github: Server;
 let directory: string;
@@ -100,7 +100,7 @@ beforeEach(async () => {
           comments.push({ body, html_url: `https://github.com/chef/tasks/issues/7#issuecomment-${String(comments.length)}` });
           response.writeHead(201, json).end(JSON.stringify(comments.at(-1)));
         } else {
-          response.writeHead(200, json).end(JSON.stringify(comments));
+          response.writeHead(200, json).end(JSON.stringify(comments.map((comment) => ({ user: { id: 7, login: 'head-chef' }, ...comment }))));
         }
         return;
       }
@@ -296,7 +296,7 @@ describe('questions on the issue', () => {
     });
     await intake.pull();
     expect(store.getStory(storyId).events).toContainEqual(
-      expect.objectContaining({ type: 'HumanAnswered', payload: { sequence, answer: 'it is\nsrc/pages/index.tsx' } }),
+      expect.objectContaining({ type: 'HumanAnswered', payload: expect.objectContaining({ sequence, answer: 'it is\nsrc/pages/index.tsx' }) as object }),
     );
     expect(posted.at(-1)?.body).toContain(`#sf-got-${String(sequence)}-test-hub`);
     expect(store.listJobs('pending')).toMatchObject([{ type: 'triage' }]);
@@ -335,6 +335,9 @@ describe('questions on the issue', () => {
     await intake.pull();
     const picked = posted.at(-1)?.body ?? '';
     const answered = store.getStory(storyId).events.find(({ type }) => type === 'HumanAnswered');
+    expect(answered?.payload).toMatchObject({
+      url: 'https://github.com/a', by: { via: 'github', id: '7', name: 'head-chef', verified: true },
+    });
     expect(picked).toContain('Next: job 2 (triage) is queued.');
     expect(picked.split('\n').at(-1)).toBe(
       `\`sf-trace event=answer-picked-up story=${storyId} question=${String(sequence)} answer=${String(answered?.sequence)} ` +
@@ -368,10 +371,17 @@ describe('questions on the issue', () => {
       expect(logged.filter((line) => line.includes(url))).toHaveLength(1); // said once, not on every pull
     expect(logged.join()).not.toContain('from a stranger');
 
+    // Without a name nobody could audit the answer, so it does not count.
+    comments.push({ body: tagged('from a deleted account'), html_url: 'ghost', author_association: 'MEMBER', user: null });
+    await intake.pull();
+    await intake.pull();
+    expect(store.getStory(storyId).story.needsHuman).toBe(true);
+    expect(logged.filter((line) => line.includes('ghost'))).toEqual([expect.stringContaining('does not say who wrote it')]);
+
     comments.push({ body: tagged('from a collaborator'), html_url: 'trusted', author_association: 'COLLABORATOR' });
     await intake.pull();
     expect(store.getStory(storyId).events).toContainEqual(
-      expect.objectContaining({ type: 'HumanAnswered', payload: { sequence, answer: 'from a collaborator' } }),
+      expect.objectContaining({ type: 'HumanAnswered', payload: expect.objectContaining({ sequence, answer: 'from a collaborator' }) as object }),
     );
   });
 
@@ -402,7 +412,7 @@ describe('questions on the issue', () => {
     comments.push({ body: `#sf-a${String(sequence)}-test-hub legacy tag`, html_url: 'u5', author_association: 'MEMBER' });
     await intake.pull();
     expect(store.getStory(storyId).events).toContainEqual(
-      expect.objectContaining({ type: 'HumanAnswered', payload: { sequence, answer: 'legacy tag' } }),
+      expect.objectContaining({ type: 'HumanAnswered', payload: expect.objectContaining({ sequence, answer: 'legacy tag' }) as object }),
     );
   });
 });

@@ -108,6 +108,7 @@ it('loops read/write/run, gates finish on verify, and pins the commit', async ()
     { action: 'read', path: 'check.js' },
     { action: 'write', path: 'src/feature.ts', content: 'export const f = 1;\n' },
     { action: 'finish', summary: 'added the feature' },
+    { action: 'finish', summary: 'added the feature' }, // asked once about decisions
   );
   const reporter = tools();
   const result = await run(provider, reporter);
@@ -123,12 +124,34 @@ it('loops read/write/run, gates finish on verify, and pins the commit', async ()
   expect(reporter.contexts.length).toBeGreaterThanOrEqual(4);
 });
 
+it('asks once about an empty list of decisions, with the change in view', async () => {
+  const provider = fake(
+    { action: 'write', path: 'src/feature.ts', content: 'export const color = "red";\n' },
+    { action: 'finish', summary: 'done', decisions: [] },
+    { action: 'finish', summary: 'done', decisions: [] },
+  );
+  const reporter = tools();
+  expect(await run(provider, reporter)).toMatchObject({ outcome: 'ready', decisions: [] });
+  expect(provider.calls).toHaveLength(3);
+  const asked = provider.calls[2]?.at(-1)?.content ?? '';
+  expect(asked).toContain('+export const color = "red";');
+  expect(asked).toContain('you listed no decisions');
+  expect(reporter.pinned).toHaveLength(1);
+});
+
+it('finishes rather than asking about decisions on the last turn', async () => {
+  const write = { action: 'write', path: 'src/feature.ts', content: 'export const f = 1;\n' };
+  const provider = fake(write, write, write, write, { action: 'finish', summary: 'done', decisions: [] });
+  expect(await run(provider, tools(), 5)).toMatchObject({ outcome: 'ready' });
+});
+
 it('refuses writes outside the configured scope while protected paths still win', async () => {
   const provider = fake(
     { action: 'write', path: 'docs/notes.md', content: 'x' },
     { action: 'write', path: 'package.json', content: '{}' },
     { action: 'write', path: 'src/feature.ts', content: 'export const f = 1;\n' },
     { action: 'finish', summary: 'in scope' },
+    { action: 'finish', summary: 'in scope' }, // asked once about decisions
   );
   const reporter = tools();
   const result = await run(provider, reporter, 60, { scope: ['src/**'] });
@@ -146,6 +169,7 @@ it('refuses a finish that would commit a file over the line cap', async () => {
     { action: 'finish', summary: 'too big' },
     { action: 'write', path: 'src/feature.ts', content: 'export const f = 1;\n' },
     { action: 'finish', summary: 'small enough' },
+    { action: 'finish', summary: 'small enough' }, // asked once about decisions
   );
   const reporter = tools();
   const result = await run(provider, reporter, 60, { maxFileLines: 50 });
@@ -225,6 +249,7 @@ it('puts protected files back when a command changed them, and commits only the 
     { action: 'run', command: 'node change.cjs' },
     { action: 'finish', summary: 'first try' },
     { action: 'finish', summary: 'second try' },
+    { action: 'finish', summary: 'second try' }, // asked once about decisions
   );
   const reporter = tools();
   const result = await run(provider, reporter, 60, { commands: ['node change.cjs'] });

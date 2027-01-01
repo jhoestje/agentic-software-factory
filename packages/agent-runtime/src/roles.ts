@@ -23,6 +23,8 @@ export interface RoleOptions {
   readonly hubUrl?: string | undefined;
   /** Where the per-project files live. Default `config/projects` under the current directory. */
   readonly projects?: string | undefined;
+  /** Where the human's notes for the crew live. Default `config/memory` under the current directory. */
+  readonly memory?: string | undefined;
 }
 
 function modelProvider({ provider = 'ollama', modelUrl, apiKeyEnv }: RoleOptions): ModelProvider {
@@ -35,6 +37,7 @@ function modelProvider({ provider = 'ollama', modelUrl, apiKeyEnv }: RoleOptions
 
 /** The handler behind each role. Roles without an entry cannot run yet. */
 export function roleHandler(role: string, options: RoleOptions = {}): RoleHandler {
+  const memoryDir = options.memory ?? 'config/memory';
   switch (role) {
     case 'echo':
       return (job) => Promise.resolve(job.payload);
@@ -45,6 +48,7 @@ export function roleHandler(role: string, options: RoleOptions = {}): RoleHandle
         modelProvider(options),
         options.model,
         options.hubUrl === undefined ? undefined : new HubClient(options.hubUrl),
+        memoryDir,
       );
     }
     case 'architect':
@@ -55,6 +59,7 @@ export function roleHandler(role: string, options: RoleOptions = {}): RoleHandle
         modelProvider(options),
         options.model,
         options.hubUrl === undefined ? undefined : new HubClient(options.hubUrl),
+        { memoryDir },
       );
       if (role !== 'critic') return handle;
       return async (job, signal, tools) => {
@@ -71,6 +76,7 @@ export function roleHandler(role: string, options: RoleOptions = {}): RoleHandle
         options.model,
         new HubClient(options.hubUrl),
         options.projects ?? 'config/projects',
+        memoryDir,
       );
     }
     case 'developer': {
@@ -82,6 +88,7 @@ export function roleHandler(role: string, options: RoleOptions = {}): RoleHandle
         options.model,
         options.projects ?? 'config/projects',
         options.apiKeyEnv,
+        memoryDir,
       );
     }
     default:

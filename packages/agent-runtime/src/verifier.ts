@@ -19,6 +19,7 @@ const finding = (summary: string, output: string): string => (output ? `${summar
 
 export function verifierRole(
   harness: Harness, provider: ModelProvider, model: string, hub: HubClient, projectsDir: string,
+  memoryDir?: string,
 ): RoleHandler {
   return async (job, signal, tools) => {
     if (job.type !== 'verification' || job.role !== 'verifier' || job.storyId === null)
@@ -66,8 +67,8 @@ export function verifierRole(
     } else evidence.push('No live browser scenarios ran; do not infer UI behavior from the HTTP probe.');
 
     signal.throwIfAborted();
-    return modelRole(harness, provider, model, hub, `\n\nIndependent checks at ${commit}:\n${evidence.join('\n')}`)(
-      job, signal, tools,
-    );
+    return modelRole(harness, provider, model, hub, {
+      evidence: `\n\nIndependent checks at ${commit}:\n${evidence.join('\n')}`, memoryDir,
+    })(job, signal, tools);
   };
 }

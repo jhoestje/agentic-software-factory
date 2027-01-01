@@ -140,6 +140,8 @@ interface Comment {
   html_url: string;
   /** What the writer is to the repository, as GitHub reports it. */
   author_association?: string;
+  /** Null when the account was deleted. */
+  user?: { id: number; login: string } | null;
 }
 
 /** Anyone can comment on a public repository; only these people may answer for the human. */
@@ -176,10 +178,11 @@ export class GitHubIntake {
           'GET',
           `/repos/${issue.repository}/issues/${String(issue.number)}/comments?per_page=100`,
         );
-        return comments.map(({ body, html_url: url, author_association: author }) => ({
+        return comments.map(({ body, html_url: url, author_association: association, user }) => ({
           body,
           url,
-          trusted: author !== undefined && trustedAuthors.has(author),
+          trusted: association !== undefined && trustedAuthors.has(association),
+          author: user ? { id: String(user.id), name: user.login } : null,
         }));
       },
     };

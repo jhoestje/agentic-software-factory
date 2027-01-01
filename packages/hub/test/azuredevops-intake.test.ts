@@ -34,6 +34,7 @@ interface FakeWorkItem {
 interface FakeComment {
   id: number;
   text: string | null;
+  createdBy?: { id: string; displayName: string; uniqueName: string } | null;
 }
 
 const defaultConfig = adoIntakeSchema.parse({
@@ -152,7 +153,11 @@ beforeEach(async () => {
         }
         if (commentMatch && method === 'GET') {
           const itemId = Number(commentMatch[1]);
-          response.writeHead(200, json).end(JSON.stringify({ comments: commentsByItem.get(itemId) ?? [] }));
+          response.writeHead(200, json).end(JSON.stringify({
+            comments: (commentsByItem.get(itemId) ?? []).map((comment) => ({
+              createdBy: { id: 'guid-1', displayName: 'Head Chef', uniqueName: 'chef@example.com' }, ...comment,
+            })),
+          }));
           return;
         }
         response.writeHead(404, json).end(JSON.stringify({ error: 'unexpected' }));
@@ -336,8 +341,12 @@ describe('questions on Azure DevOps work items', () => {
     });
     await intake.pull();
     expect(store.getStory(storyId).events).toContainEqual(
-      expect.objectContaining({ type: 'HumanAnswered', payload: { sequence, answer: 'Use red\n#FF0000' } }),
+      expect.objectContaining({ type: 'HumanAnswered', payload: expect.objectContaining({
+        sequence, answer: 'Use red\n#FF0000', by: { via: 'azure-devops', id: 'guid-1', name: 'Head Chef', verified: true },
+      }) as object }),
     );
+    // The id identifies the person; the email address is not needed.
+    expect(JSON.stringify(store.getStory(storyId).events)).not.toContain('chef@example.com');
     expect(posted.at(-1)?.text).toContain(`#sf-got-${String(sequence)}-test-hub`);
   });
 
@@ -364,10 +373,14 @@ describe('questions on Azure DevOps work items', () => {
     await intake.pull();
     expect(store.getStory(storyId).question).not.toBeNull();
 
+    list.push({ id: 18, text: `<p>#sf-reply-${String(sequence)}-test-hub from nobody</p>`, createdBy: null });
+    await intake.pull();
+    expect(store.getStory(storyId).question).not.toBeNull();
+
     list.push({ id: 17, text: `<p>#sf-a${String(sequence)}-test-hub Legacy reply</p>` });
     await intake.pull();
     expect(store.getStory(storyId).events).toContainEqual(
-      expect.objectContaining({ type: 'HumanAnswered', payload: { sequence, answer: 'Legacy reply' } }),
+      expect.objectContaining({ type: 'HumanAnswered', payload: expect.objectContaining({ sequence, answer: 'Legacy reply' }) as object }),
     );
   });
 

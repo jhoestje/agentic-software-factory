@@ -86,7 +86,7 @@ const until = (id: string, expected: Partial<StoryDetail['story']>) =>
   }, 8_000);
 const workedStages = () => worked.map(({ type }) => type);
 const answer = (id: string) =>
-  store.answerStory(id, { sequence: store.getStory(id).question?.sequence ?? 0, answer: 'Go on' });
+  store.answerStory(id, { sequence: store.getStory(id).question?.sequence ?? 0, answer: 'Go on' }, { by: { via: 'hub', name: 'Chef', verified: false } });
 
 it('takes a story to ready-for-review with each stage run once', async () => {
   const id = submit();

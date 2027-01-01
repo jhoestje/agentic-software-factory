@@ -8,6 +8,7 @@ import {
   type JobState,
   type RegisterRequest,
   type ReportRequest,
+  type Answerer,
   type StoryAnswerRequest,
   type StoryDetail,
   type StoryQuestion,
@@ -377,12 +378,15 @@ export class HubStore {
   }
 
   /** Answers a story's open question, which reruns the stage that asked. */
-  answerStory(storyId: string, answer: StoryAnswerRequest): StoryDetail {
+  /** Saves who answered with the answer, so it can be audited. `url` names the comment it was given in, if any. */
+  answerStory(
+    storyId: string, { sequence, answer }: Pick<StoryAnswerRequest, 'sequence' | 'answer'>, { by, url }: { by: Answerer; url?: string },
+  ): StoryDetail {
     return this.#transaction(() => {
       const run = this.#stories.latestRun(storyId);
       if (!run) throw new StoreError(404, `Story ${storyId} does not exist`);
-      if (run.state.question?.sequence !== answer.sequence) throw new StoreError(409, 'This question is not open');
-      this.#record(run.id, 'HumanAnswered', 'human', answer);
+      if (run.state.question?.sequence !== sequence) throw new StoreError(409, 'This question is not open');
+      this.#record(run.id, 'HumanAnswered', 'human', { sequence, answer, ...(url !== undefined && { url }), by });
       return this.getStory(storyId);
     });
   }

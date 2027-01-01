@@ -24,7 +24,11 @@
   comment `trusted` or not, and only trusted ones answer (on GitHub: owner,
   member, collaborator). `src/trace.ts` writes the `sf-trace` line and the lines
   around it in comments and pull requests; they may be public, so only ids,
-  names and times go in. Each provider can also move
+  names, times and the story's questions and decisions go in, with model and human
+  text as inline code. An answer not given on the GitHub issue (`HumanAnswered`
+  without a `url`, or a story from elsewhere) is private and must never go in.
+  `HumanAnswered.by` says who answered, for audits: `answerStory` requires it, and
+  it must never reach a prompt, a log or a pull request. Each provider can also move
   a picked-up story's card to an in-progress column/state (`progress_column` /
   `progress_value` / `progress_state`; `Intake.markStarted`, fired on a triage
   claim) — those are a provider's only writes.
@@ -40,6 +44,13 @@
   then the triage result); a valid answer that skipped the crew check — and
   the story-branch check when the story has a repository — earns one
   reminder turn before it is accepted;
+  `src/memory.ts` reads the human's notes for every model role (`config/memory/all/*.md`, then
+  `config/memory/<owner>--<repo>/*.md`) on every job; agents never write them, and
+  the chief of staff's decisions must land in `acceptanceCriteria` and the
+  architect's in the plan, because later roles see nothing else. Results carry an
+  optional `decisions` list (`inferred` at triage) for the pull request;
+  `schemaForModel` shows it to models as required, since small ones skip optional
+  fields;
   `src/projects.ts` loads `config/projects/<owner>--<repo>.yaml`, which sets
   the allowed commands, protected paths, optional write `scope` and
   `maxFileLines` god-file guard, and the verify gate. Its `verification` block
