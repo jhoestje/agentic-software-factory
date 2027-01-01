@@ -181,7 +181,7 @@ export class MondayIntake {
       changeColumnResponse,
     );
     if (errors?.length) throw new Error(`monday.com: ${errors.map(({ message }) => message).join('; ')}`);
-    this.#log(`Moved ${source.url} to ${settings.progress_value}`);
+    this.#log(`Moved ${source.url} to ${settings.progress_value} for story ${story.id}`);
   }
 
   async #pull(): Promise<IntakePull> {

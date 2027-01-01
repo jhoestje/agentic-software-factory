@@ -302,6 +302,46 @@ describe('questions on the issue', () => {
     expect(store.listJobs('pending')).toMatchObject([{ type: 'triage' }]);
   });
 
+  it('says in every comment which story, job, agent and model it is about', async () => {
+    pages = [[item(issue(7))]];
+    const intake = createIntake();
+    const { imported } = await intake.pull();
+    const storyId = imported[0] ?? '';
+    const sessionId = store.register({ id: 'chief', role: 'chief-of-staff', model: 'gpt-oss:20b', configHash: 'abcdef1234567890' });
+    const job = store.claim('chief', sessionId);
+    if (!job) throw new Error('Nothing to claim');
+    const claim = { sessionId, attempt: job.attempt };
+    store.recordWorkspace(job.id, claim, 'C:\\Users\\someone\\worktrees\\job-1-1');
+    store.report(job.id, { ...claim, outcome: { state: 'failed', error: 'model hiccup' } });
+    const asked = store.getStory(storyId).events.find(({ type }) => type === 'HumanAsked');
+    const sequence = asked?.sequence ?? 0;
+    pages = [[]];
+    await intake.pull();
+
+    const question = posted[0]?.body ?? '';
+    expect(question).toContain('Why: the job failed.');
+    expect(question).toContain('the chief-of-staff (agent `chief`, model `gpt-oss:20b`) in job 1, attempt 1');
+    expect(question).toContain(`\`GET /stories/${storyId}\``);
+    expect(question.split('\n').at(-1)).toBe(
+      `\`sf-trace event=question story=${storyId} question=${String(sequence)} reason=failure stage=triage job=1 job_stage=triage ` +
+        `attempt=1 role=chief-of-staff agent=chief model=gpt-oss:20b config=abcdef12 worktree=job-1-1 hub=test-hub ` +
+        `at=${new Date(asked?.createdAt ?? 0).toISOString()}\``,
+    );
+    // The comment may be public: the folder's name is enough to find it on the Hub's computer.
+    expect(question).toContain('worktree kept at job-1-1');
+    expect(question).not.toContain('someone');
+
+    comments.push({ body: `#sf-reply-${String(sequence)}-test-hub try again`, html_url: 'https://github.com/a', author_association: 'OWNER' });
+    await intake.pull();
+    const picked = posted.at(-1)?.body ?? '';
+    const answered = store.getStory(storyId).events.find(({ type }) => type === 'HumanAnswered');
+    expect(picked).toContain('Next: job 2 (triage) is queued.');
+    expect(picked.split('\n').at(-1)).toBe(
+      `\`sf-trace event=answer-picked-up story=${storyId} question=${String(sequence)} answer=${String(answered?.sequence)} ` +
+        `answer_url=https://github.com/a job=2 job_stage=triage hub=test-hub at=${new Date(answered?.createdAt ?? 0).toISOString()}\``,
+    );
+  });
+
   it('takes an answer only from people the repository trusts', async () => {
     pages = [[item(issue(7))]];
     const intake = createIntake();

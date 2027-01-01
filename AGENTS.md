@@ -22,7 +22,9 @@
   `#sf-ask-<sequence>-<hub>` / `#sf-reply-<sequence>-<hub>` / `#sf-got-<sequence>-<hub>`
   question/answer comment protocol across all three; a channel marks each
   comment `trusted` or not, and only trusted ones answer (on GitHub: owner,
-  member, collaborator). Each provider can also move
+  member, collaborator). `src/trace.ts` writes the `sf-trace` line and the lines
+  around it in comments and pull requests; they may be public, so only ids,
+  names and times go in. Each provider can also move
   a picked-up story's card to an in-progress column/state (`progress_column` /
   `progress_value` / `progress_state`; `Intake.markStarted`, fired on a triage
   claim) — those are a provider's only writes.

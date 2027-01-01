@@ -278,7 +278,7 @@ export class GitHubIntake {
       { project: board.id, item: card.id, field: board.field.id, option: option.id },
     );
     if (errors?.length) throw new Error(`GitHub: ${errors.map(({ message }) => message).join('; ')}`);
-    this.#log(`Moved ${source.url} to ${settings.progress_column}`);
+    this.#log(`Moved ${source.url} to ${settings.progress_column} for story ${story.id}`);
   }
 
   async #readProject({ project, column_field }: IntakeConfig): Promise<Board> {

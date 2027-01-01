@@ -9,4 +9,5 @@ export { ensurePullRequest, GitHubPullRequests, type PullRequestOpener } from '.
 export { fallbackBranch, type RepoOptions, RepoStore } from './repos.js';
 export { agentProcess, AgentSpawner } from './spawn-agents.js';
 export { HubStore, StoreError, type StoreOptions, migrations } from './store.js';
+export { traceLine } from './trace.js';
 export { apply, initialState, jobPayload, next, resultProblem, type StoryState } from './workflow.js';

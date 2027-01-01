@@ -144,7 +144,7 @@ export class AdoIntake {
       undefined,
       'application/json-patch+json',
     );
-    this.#log(`Moved ${source.url} to ${settings.progress_state}`);
+    this.#log(`Moved ${source.url} to ${settings.progress_state} for story ${story.id}`);
   }
 
   pull(): Promise<IntakePull> {

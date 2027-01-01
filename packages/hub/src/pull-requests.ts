@@ -1,5 +1,6 @@
 import { fallbackBranch, type RepoStore } from './repos.js';
 import type { HubStore } from './store.js';
+import { pullRequestTrace } from './trace.js';
 
 /** What the Hub needs to open a pull request for a story branch. */
 export interface PullRequestOpener {
@@ -88,7 +89,11 @@ export async function ensurePullRequest(
       head: branch,
       base,
       title: state.title,
-      body: `Opened by the software factory for story ${storyId}. Review and merge stay with you.`,
+      body: [
+        `Opened by the software factory for story ${storyId}. Review and merge stay with you.`,
+        '',
+        pullRequestTrace(detail.story, state, branch, detail.events),
+      ].join('\n'),
     });
     store.recordPullRequestOpened(storyId, { branch, url });
     log(`Opened a pull request for story ${storyId} on ${branch}: ${url}`);

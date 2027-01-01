@@ -126,6 +126,18 @@ the Hub's log. When an answer is picked up, the Hub confirms it on the
 issue with a `#sf-got-<sequence>-<hub>` comment. The posted question link is kept in
 the story's history (`QuestionPosted`).
 
+Question and pick-up comments, and the pull request's description, also say where
+they come from: which agent and model worked on the story, in which job, and a
+last line to search for or parse:
+
+```text
+sf-trace event=question story=<id> question=12 reason=failure stage=development job=44 job_stage=development attempt=1 role=developer agent=dev-local model=gpt-oss:20b config=1a2b3c4d worktree=job-44-1 hub=my-hub at=2026-12-31T20:15:00.000Z
+```
+
+`question` and `answer` are event numbers in `GET /stories/<id>`, and `job` is the
+number in `GET /jobs/<id>`. Anyone who can read the issue or pull request can read
+this line.
+
 ### monday.com and Azure DevOps intake
 
 The Hub can also pull stories and sync the same `#sf-ask` / `#sf-reply` / `#sf-got`

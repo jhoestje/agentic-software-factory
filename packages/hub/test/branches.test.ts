@@ -88,7 +88,7 @@ describe('RepoStore branches', () => {
       .rejects.toThrow('does not build on');
     await expect(repos.pushBranch('chef/tasks', 'sf/missing', sha)).rejects.toThrow('has no branch');
     await expect(repos.pushBranch('chef/tasks', 'main', sha)).rejects.toThrow('sf/<words-with-dashes>');
-  });
+  }, 20_000); // many git commands in a row
 });
 
 describe('the branch routes', () => {
@@ -325,6 +325,20 @@ describe('ensurePullRequest', () => {
       expect.objectContaining({ head: 'sf/red-banner', base: 'main' }));
     await ensurePullRequest(store, repos, pull, storyId, log);
     expect(pull.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('says in the pull request where the change came from and who made and checked it', async () => {
+    await driveToReview();
+    const pull = opener();
+    await ensurePullRequest(store, repos, pull, storyId, log);
+    const body = pull.open.mock.calls[0]?.[1].body ?? '';
+    const sha = git(source, 'rev-parse', 'main');
+    expect(body).toContain('Story: https://example.com/issue/1');
+    expect(body).toContain('Built by the developer (agent `agent-developer`, model `m`) in job 4, attempt 1.');
+    expect(body).toContain('Checked by the verifier (agent `agent-verifier`, model `m`) in job 5, attempt 1.');
+    expect(body.split('\n').at(-1)).toBe(
+      `\`sf-trace event=pull-request story=${storyId} branch=sf/red-banner commit=${sha} development_job=4 verification_job=5 rejections=0\``,
+    );
   });
 
   it('leaves unfinished and branchless stories alone', async () => {

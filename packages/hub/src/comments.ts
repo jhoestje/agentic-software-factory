@@ -1,6 +1,7 @@
 import type { StorySource } from '@factory/shared';
 import { messageOf } from './config-file.js';
 import { StoreError, type HubStore } from './store.js';
+import { answerTrace, questionTrace, withoutWorktreePaths } from './trace.js';
 
 /** A comment as a channel returns it. */
 export interface ChannelComment {
@@ -49,21 +50,22 @@ export async function syncQuestions(
     try {
       const primaryTag = answerTag(question.sequence, hub);
       const tags = [primaryTag, legacyAnswerTag(question.sequence, hub)];
-      const posted = store
-        .getStory(storyId)
-        .events.some(
-          ({ type, payload }) =>
-            type === 'QuestionPosted' && (payload as { question?: number }).question === question.sequence,
-        );
+      const { events } = store.getStory(storyId);
+      const posted = events.some(
+        ({ type, payload }) =>
+          type === 'QuestionPosted' && (payload as { question?: number }).question === question.sequence,
+      );
       if (!posted) {
         const url = await channel.post(
           source,
           [
             `**${questionTag(question.sequence, hub)}** — the software factory hub \`${hub}\` needs your input at the ${question.stage} stage:`,
             '',
-            question.text,
+            withoutWorktreePaths(question.text, events),
             '',
             `Reply with a comment starting \`${primaryTag}\` followed by your answer — it may span several lines.`,
+            '',
+            questionTrace(storyId, question, events, hub),
           ].join('\n'),
         );
         store.recordQuestionPosted(storyId, question.sequence, url);
@@ -83,9 +85,16 @@ export async function syncQuestions(
           continue;
         }
         try {
-          store.answerStory(storyId, { sequence: question.sequence, answer });
+          const answered = store.answerStory(storyId, { sequence: question.sequence, answer });
           log(`Answered the question of story ${storyId} from ${reply.url}: ${answer.slice(0, 60)}`);
-          await channel.post(source, `**${pickedTag(question.sequence, hub)}** — the software factory hub \`${hub}\` picked up your answer for processing.`);
+          await channel.post(
+            source,
+            [
+              `**${pickedTag(question.sequence, hub)}** — the software factory hub \`${hub}\` picked up your answer for processing.`,
+              '',
+              answerTrace(storyId, question.sequence, reply.url, answered.events, hub),
+            ].join('\n'),
+          );
         } catch (error) {
           if (!(error instanceof StoreError && error.statusCode === 409)) throw error;
         }
