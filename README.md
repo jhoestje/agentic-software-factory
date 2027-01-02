@@ -49,6 +49,72 @@ pnpm agent config/agents/echo-local.json
 Open <http://127.0.0.1:4100>. The agent should show as online. Queue the example
 job in the form, and it should become `done` within a few seconds.
 
+### From zero to a first story
+
+The echo agent proves the plumbing. To carry a real story to a pull request:
+
+1. **Run a model.** The roles run on Ollama by default:
+
+   ```sh
+   ollama serve                  # if it is not running already
+   ollama pull gpt-oss:20b       # once; the tag the agent files name
+   ```
+
+   Prefer a cloud provider? Set `provider`, `model` and `apiKeyEnv` in each
+   agent file — see [Settings](#settings) — and export the key in the shell
+   that starts the Hub.
+
+2. **Give the Hub access to a target repository.** Put
+   `HUB_GITHUB_TOKEN=<token>` in `.env` in this folder (git ignores it; only
+   `pnpm hub` reads it). The token needs to read and push branches, open pull
+   requests and read issues in the target repository.
+
+3. **Describe the target project.** Copy
+   [`config/projects/example.yaml`](config/projects/example.yaml) to
+   `config/projects/<owner>--<repo>.yaml` and set its `verify` command, the
+   commands the developer may run, and the protected paths. Without this file
+   no development happens on that repository.
+
+4. **Install the browser once, if the project checks UI.** Projects with
+   `verification.ui` need Chromium on the verifier host:
+
+   ```sh
+   pnpm --filter @factory/agent-runtime exec playwright install chromium
+   ```
+
+   Or set `verification.ui.channel` to `msedge` or `chrome` in the project
+   file to use an installed browser instead.
+
+5. **Start the Hub and the agents.** One terminal each:
+
+   ```sh
+   pnpm hub                                             # terminal 1
+   pnpm agent config/agents/chief-of-staff-local.json   # terminal 2
+   ```
+
+   The chief of staff can bring the other roles up by itself: when a story
+   needs an architect, critic, developer or verifier that is offline, its
+   `start_role` tool spawns the missing agent in its own console window on the
+   Hub host. If you prefer to run them yourself, start one
+   `pnpm agent config/agents/<role>-local.json` per terminal — all five roles
+   must be online for a story to go end to end.
+
+6. **Submit a story.** Either post one to the Hub:
+
+   ```sh
+   curl -X POST http://127.0.0.1:4100/stories -H "content-type: application/json" \
+     -d '{"title":"...","description":"..."}'
+   ```
+
+   or configure intake from a GitHub project, monday.com or Azure DevOps —
+   see the intake sections below.
+
+7. **Watch and answer.** The web UI at <http://127.0.0.1:4100> shows the
+   story moving through `triage` to `ready-for-review`. When a story needs
+   you, answer its question in the UI or as a tagged comment on its issue.
+   When the verifier passes, the Hub opens a pull request on the target
+   repository. Merging always stays with you.
+
 ## How it works
 
 ```text
