@@ -8,6 +8,7 @@
   },
   "packageManager": "pnpm@12.21.0",
   "scripts": {
+    "preinstall": "node -e \"if(!process.env.npm_config_user_agent?.includes('pnpm')){console.error('This repository is a pnpm workspace; npm cannot install it. Run: pnpm install --frozen-lockfile');process.exit(1)}\"",
     "build": "tsc -b && pnpm --filter @factory/web build",
     "lint": "eslint . --max-warnings 0",
     "test": "tsc -b && vitest run",
